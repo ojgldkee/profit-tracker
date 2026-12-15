@@ -569,7 +569,7 @@ function renderExpenses(c){
 function renderSettings(){
   const by={};state.integrations.forEach(x=>by[x.provider]=x);
   const sh=by.shopify,me=by.meta,go=by.google,tt=by.tiktok;
-  const connected=Boolean(sh);
+  const connected=sh?.status==="connected";
   const trackerInstalled=Boolean(sh?.metadata?.tracker_installed);
   const permissionsOk=sh?.metadata?.permissions_ok;
   const missing=sh?.metadata?.missing_scopes||[];
@@ -582,7 +582,7 @@ function renderSettings(){
   if($("shopify-card"))$("shopify-card").classList.toggle("hidden",connected&&!state.editingShopify&&!state.addingStore);
   if($("cancel-shopify-edit"))$("cancel-shopify-edit").classList.toggle("hidden",!connected&&!state.addingStore);
 
-  $("shopify-status").textContent=connected?(permissionsOk===false?"Connected · needs permissions":(permissionsOk===true?(trackerInstalled?"Connected + tracking":"Connected"):"Connected · verify permissions")):"Not connected";
+  $("shopify-status").textContent=sh?.status==="needs_credentials"?"Needs API credentials":connected?(permissionsOk===false?"Connected · needs permissions":(permissionsOk===true?(trackerInstalled?"Connected + tracking":"Connected"):"Connected · verify permissions")):"Not connected";
   $("shopify-status").classList.toggle("good",connected&&permissionsOk===true);
 
   if(connected){
@@ -612,29 +612,29 @@ function renderSettings(){
   }
 
   const metaMirror=me?.metadata?.sync_mode==="chatgpt_connector";
-  $("meta-status").textContent=me?(metaMirror?(me.metadata?.automatic?"Auto-sync hourly":"Connector mirror"):"Connected"):"Not connected";
-  $("meta-status").classList.toggle("good",!!me);
+  $("meta-status").textContent=me?.status==="needs_credentials"?"Needs API credentials":me?.status==="connected"?(metaMirror?(me.metadata?.automatic?"Auto-sync hourly":"Connector mirror"):"Connected · auto-sync every 15 min"):"Not connected";
+  $("meta-status").classList.toggle("good",me?.status==="connected");
   if($("sync-meta")){
     $("sync-meta").disabled=Boolean(metaMirror);
     $("sync-meta").textContent=metaMirror?"Auto-sync hourly":"Sync Meta now";
     $("sync-meta").title=metaMirror?"Meta is mirrored from the connected Ads Manager account every hour.":"";
   }
   if($("google-status")){$("google-status").textContent=go?"Connected":"Not connected";$("google-status").classList.toggle("good",!!go)}
-  if($("tiktok-status")){$("tiktok-status").textContent=tt?"Connected":"Not connected";$("tiktok-status").classList.toggle("good",!!tt)}
+  if($("tiktok-status")){$("tiktok-status").textContent=tt?.status==="needs_credentials"?"Needs API credentials":tt?.status==="connected"?"Connected · auto-sync every 15 min":"Not connected";$("tiktok-status").classList.toggle("good",tt?.status==="connected")}
 
-  $("integration-list").innerHTML=state.integrations.length?state.integrations.map(x=>'<div class="integration-row"><div class="integration-name">'+providerIcon(x.provider)+'<div><b>'+esc(x.provider)+'</b><small>'+(x.metadata?.sync_mode==="chatgpt_connector"?"Hourly connector sync · ":"")+(x.last_sync_at?"Last synced "+new Date(x.last_sync_at).toLocaleString():"Connected · sync not run yet")+(x.last_error?'<br>'+esc(x.last_error):'')+'</small></div></div><span class="status-badge '+(x.last_error?"":"good")+'">'+(x.last_error?"Needs attention":(x.metadata?.automatic?"Auto":"Connected"))+'</span></div>').join(""):'<div class="empty">No API connections yet.</div>';
+  $("integration-list").innerHTML=state.integrations.length?state.integrations.map(x=>'<div class="integration-row"><div class="integration-name">'+providerIcon(x.provider)+'<div><b>'+esc(x.provider)+'</b><small>'+(x.metadata?.sync_mode==="chatgpt_connector"?"Hourly connector sync · ":"")+(x.last_sync_at?"Last synced "+new Date(x.last_sync_at).toLocaleString():x.status==="needs_credentials"?"API credentials required":"Connected · sync not run yet")+(x.last_error?'<br>'+esc(x.last_error):'')+'</small></div></div><span class="status-badge '+(x.last_error||x.status==="needs_credentials"?"":"good")+'">'+(x.status==="needs_credentials"?"Needs keys":x.last_error?"Needs attention":(x.metadata?.automatic?"Auto":"Connected"))+'</span></div>').join(""):'<div class="empty">No API connections yet.</div>';
 }
 function renderHealth(){
   const shopify=state.integrations.find(x=>x.provider==="shopify");
   const meta=state.integrations.find(x=>x.provider==="meta");
   const synced=state.integrations.some(x=>x.last_sync_at);
-  const hardErrors=state.integrations.filter(x=>x.provider!=="meta").some(x=>x.last_error);
+  const hardErrors=state.integrations.some(x=>x.last_error||x.status==="needs_credentials");
   const latest=state.freshness?.latest_ad_day||null;
   const today=localISO();
   const adsStale=Boolean(meta)&&(!latest||latest<today);
   const hasError=hardErrors||adsStale;
   $("health-dot").classList.toggle("good",synced&&!hasError);
-  $("health-title").textContent=adsStale?"Ad data is stale":hardErrors?"Connection needs attention":synced?"Data syncing":shopify?"Shopify connected":"Setup incomplete";
+  $("health-title").textContent=hardErrors?"Connection needs API credentials":adsStale?"Ad data is stale":synced?"Data syncing":shopify?.status==="connected"?"Shopify connected":"Setup incomplete";
   const last=state.integrations.map(x=>x.last_sync_at).filter(Boolean).sort().pop();
   $("health-sub").textContent=adsStale?"Meta ledger is behind today":hardErrors?"Open Settings to repair":last?"Last sync "+new Date(last).toLocaleString():shopify?"Run your first sync":"Connect Shopify + ads";
 }
