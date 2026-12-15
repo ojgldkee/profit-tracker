@@ -289,3 +289,10 @@ input::placeholder{color:#7d8b9c;-webkit-text-fill-color:#7d8b9c}
 .age-row{font-size:14px}
 .age-row small{font-size:12px}
 #profit-window{margin:6px 0 0;font-size:14px;max-width:720px}
+
+.sub-breakdown{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:8px 0}
+.sub-breakdown div{background:#10151c;border:1px solid var(--line);border-radius:14px;padding:16px}
+.sub-breakdown b{display:block;font-size:28px;letter-spacing:-.03em}
+.sub-breakdown span{color:#b7c2d0;font-size:13px}
+.status-badge.bad{color:#ffb4b8;background:#3a1d21}
+#subscriptions-body small{display:block;color:#8b95a5;margin-top:3px}

@@ -198,7 +198,7 @@ async function loadData(){
     sb.from("creatives").select("provider,account_id,ad_id,ad_name,campaign_name,adset_name,thumbnail_url,media_url,media_type,primary_text,headline,first_seen_at,metadata").eq("store_id",storeId)
   ]);
   const reignSubs=await sb.from("reign_subscriptions").select("reign_id,status,product_names,price_cents,currency,next_billing_at,billing_cycle,customer_id").eq("store_id",storeId);
-  const reignTx=await sb.from("reign_transactions").select("reign_id,created_at,type,subscription_type,outcome,amount_cents,currency,billing_cycle,is_salvage,is_upsell,customer_id").eq("store_id",storeId).gte("created_at",zonedMidnight(currentStart)).order("created_at",{ascending:false}).limit(500);
+  const reignTx=await sb.from("reign_transactions").select("reign_id,created_at,type,subscription_type,outcome,amount_cents,currency,billing_cycle,is_salvage,is_upsell,customer_id").eq("store_id",storeId).order("created_at",{ascending:false}).limit(1000);
   if(reignSubs.error)console.warn(reignSubs.error);
   if(reignTx.error)console.warn(reignTx.error);
   state.reignSubs=reignSubs.data||[];
@@ -213,8 +213,9 @@ async function loadData(){
   // Historic imports from other BM accounts stay in the database for audit, never in the active ledger.
   const allAds=ads.data||[];
   const allowed=new Set(connectedMetaAccounts().map(x=>metaAccountKey(x.external_account_id)));
+  const liveProviders=new Set((state.integrations||[]).filter(x=>x.status==="connected").map(x=>x.provider));
   state.excludedAds=allAds.filter(a=>a.provider==="meta"&&!allowed.has(metaAccountKey(a.account_id)));
-  state.ads=allAds.filter(a=>a.provider!=="meta"||allowed.has(metaAccountKey(a.account_id)));
+  state.ads=allAds.filter(a=>a.provider==="meta"?allowed.has(metaAccountKey(a.account_id)):liveProviders.has(a.provider));
   state.orders=orders.data||[];state.products=products.data||[];state.catalog=catalog.data||[];state.expenses=expenses.data||[];
   state.creatives=creatives.data||[];state.creativeDaily=creativeDaily.data||[];
   state.customerDaily=(customerDaily.data||[]).filter(x=>x.day>=currentStart);
@@ -521,26 +522,50 @@ function renderCustomers(currency){
 function renderSubscriptions(currency){
   const reign=state.integrations.find(x=>x.provider==="reign"&&x.status==="connected");
   const subs=state.reignSubs||[];
-  const tx=(state.reignTx||[]).filter(x=>x.outcome==="succeeded");
+  const tx=state.reignTx||[];
+  const table=$("subscriptions-body")?.closest("table");
   if(reign||subs.length){
-    const active=subs.filter(x=>x.status==="active"||x.status==="salvage");
+    const byCustomer=new Map();
+    tx.forEach(t=>{
+      const key=t.customer_id||"";
+      if(!byCustomer.has(key))byCustomer.set(key,{ok:0,bad:0,pending:0});
+      const row=byCustomer.get(key);
+      if(t.outcome==="succeeded")row.ok+=1;
+      else if(t.outcome==="failed")row.bad+=1;
+      else row.pending+=1;
+    });
+    const active=subs.filter(x=>x.status==="active");
     const canceled=subs.filter(x=>x.status==="canceled");
-    const rebill=tx.filter(x=>x.subscription_type==="rebill").reduce((s,x)=>s+n(x.amount_cents),0)/100;
-    const initial=tx.filter(x=>x.subscription_type==="initial").reduce((s,x)=>s+n(x.amount_cents),0)/100;
-    const churn=subs.length?canceled.length/subs.length:0;
+    const salvage=subs.filter(x=>x.status==="salvage");
+    const went=tx.filter(x=>x.outcome==="succeeded");
+    const failed=tx.filter(x=>x.outcome==="failed");
+    const pending=tx.filter(x=>x.outcome==="pending");
+    const dollars=rows=>rows.reduce((s,x)=>s+n(x.amount_cents),0)/100;
     $("subscription-metrics").innerHTML=[
-      metric("Subscriptions",String(subs.length),active.length+" active · "+canceled.length+" canceled"),
-      metric("Rebill revenue",money(rebill,currency),"Succeeded rebills in this date range"),
-      metric("First charges",money(initial,currency),"New subscription charges in this range"),
-      metric("Churn",pct(churn),"Canceled ÷ subscriptions from Reign"),
-      metric("In salvage",String(subs.filter(x=>x.status==="salvage").length),"Failed charge being retried"),
-      metric("Next bills",String(active.filter(x=>x.next_billing_at).length),"Active subscriptions with a next charge")
+      metric("Active",String(active.length),subs.length+" individual subscriptions"),
+      metric("Went through",String(went.length),money(dollars(went),currency)+" succeeded"),
+      metric("Failed",String(failed.length),money(dollars(failed),currency)+" declined"),
+      metric("Canceled",String(canceled.length),"People who canceled"),
+      metric("In salvage",String(salvage.length),"Failed and being retried"),
+      metric("Pending",String(pending.length),"No approval yet")
     ].join("");
-    $("subscriptions-body").innerHTML=subs.length?subs.slice(0,80).map(x=>'<tr><td><b>'+esc(x.product_names||"Subscription")+'</b><small>'+esc(x.customer_id||"")+'</small></td><td><span class="status-badge '+(x.status==="active"?"good":"")+'">'+esc(x.status||"unknown")+'</span></td><td>'+(x.billing_cycle??"—")+'</td><td>—</td><td>'+money((x.price_cents||0)/100,x.currency||currency)+'</td><td>—</td><td>—</td><td colspan="3">'+esc(x.next_billing_at?new Date(x.next_billing_at).toLocaleString():"No next bill")+'</td><td></td></tr>').join(""):'<tr><td colspan="11" class="empty">Reign is connected. Click Sync subscriptions in Settings.</td></tr>';
-    if($("cohort-monthly"))$("cohort-monthly").innerHTML='<div class="empty">Reign billing is connected. Cohort heatmaps still need more billing history.</div>';
-    if($("cohort-weekly"))$("cohort-weekly").innerHTML='<div class="empty">Rebill and first-charge totals above come from Reign transactions.</div>';
+    if(table)table.querySelector("thead").innerHTML='<tr><th>Subscription</th><th>Status</th><th>Price</th><th>Next bill</th><th>Went through</th><th>Failed</th></tr>';
+    const rank={salvage:0,canceled:1,paused:2,active:3};
+    const rows=[...subs].sort((a,b)=>(rank[a.status]??4)-(rank[b.status]??4)||String(a.product_names||"").localeCompare(String(b.product_names||"")));
+    $("subscriptions-body").innerHTML=rows.length?rows.map(x=>{
+      const hits=byCustomer.get(x.customer_id||"")||{ok:0,bad:0};
+      const badge=x.status==="active"?"good":x.status==="canceled"||x.status==="salvage"?"bad":"";
+      return '<tr><td><b>'+esc(x.product_names||"Subscription")+'</b><small>'+esc((x.customer_id||"").replace(/^cus_/,"").slice(0,10))+'</small></td>'
+        +'<td><span class="status-badge '+badge+'">'+esc(x.status||"unknown")+'</span></td>'
+        +'<td>'+money((x.price_cents||0)/100,x.currency||currency)+'</td>'
+        +'<td>'+esc(x.next_billing_at?new Date(x.next_billing_at).toLocaleDateString():"—")+'</td>'
+        +'<td>'+hits.ok+'</td><td>'+hits.bad+'</td></tr>';
+    }).join(""):'<tr><td colspan="6" class="empty">Reign is connected. Use Sync now in Settings.</td></tr>';
+    if($("cohort-monthly"))$("cohort-monthly").innerHTML='<div class="sub-breakdown"><div><b>'+active.length+'</b><span>Active</span></div><div><b>'+canceled.length+'</b><span>Canceled</span></div><div><b>'+salvage.length+'</b><span>Salvage</span></div></div>';
+    if($("cohort-weekly"))$("cohort-weekly").innerHTML='<div class="sub-breakdown"><div><b>'+went.length+'</b><span>Went through</span></div><div><b>'+failed.length+'</b><span>Failed</span></div><div><b>'+pending.length+'</b><span>Pending</span></div></div>';
     return;
   }
+  if(table)table.querySelector("thead").innerHTML='<tr><th>Subscription</th><th>Status</th><th>Orders</th><th>Rebills</th><th>First-order profit</th><th>Rebill revenue</th><th>LTV</th><th>30d profit</th><th>60d</th><th>90d</th><th>Payback</th></tr>';
   const ss=state.subscriptionSummary||{},arr=state.subscriptions||[];
   const statusMap=Object.fromEntries((state.subscriptionStatuses||[]).map(x=>[x.subscription_contract_id,x]));
   const confirmedStatuses=(state.subscriptionStatuses||[]).filter(x=>x.status_confirmed);
@@ -775,11 +800,7 @@ function renderProfit(s,c){
     metric("Margin",ready?pct(s.margin):"—",ready?profitLabel+" · "+names:""),
     metric("Ad accounts",String(included.length),included.length?"Included in this margin":"No spend in this range")
   ].join("");
-  const accountRows=included.map(a=>{
-    const tiktok=(state.integrations||[]).find(x=>x.provider==="tiktok");
-    const note=a.provider==="tiktok"&&!tiktok?.last_sync_at?"Old import. No TikTok token is connected, so this is not live.":"";
-    return '<div class="account-profit-row"><div><b>'+esc(a.provider.toUpperCase())+'</b><span>'+esc(a.name)+'</span><small>'+esc(a.account_id)+(note?" · "+esc(note):"")+'</small></div><strong>'+money(a.spend,c)+'</strong></div>';
-  }).join("");
+  const accountRows=included.map(a=>'<div class="account-profit-row"><div><b>'+esc(a.provider.toUpperCase())+'</b><span>'+esc(a.name)+'</span><small>'+esc(a.account_id)+'</small></div><strong>'+money(a.spend,c)+'</strong></div>').join("");
   const excludedNote=excluded.length?'<p class="muted">Not in this margin: '+excluded.map(a=>esc(a.name)+" ("+money(a.spend,c)+")").join(", ")+'. Those accounts are not connected to this store.</p>':'';
   if($("profit-accounts")){
     $("profit-accounts").innerHTML=included.length?('<div class="account-profit"><div><p class="kicker">AD ACCOUNTS IN THIS MARGIN</p><h2>'+esc(names)+'</h2>'+excludedNote+'</div><div class="account-profit-list">'+accountRows+'</div></div>'):'';
@@ -1078,7 +1099,7 @@ function renderSettings(){
   }
   if($("meta-card"))$("meta-card").classList.toggle("hidden",liveMeta.length>0&&!state.addingMeta&&!state.editingMeta);
   if($("google-status")){$("google-status").textContent=go?"Connected":"Not connected";$("google-status").classList.toggle("good",!!go)}
-  if($("tiktok-status")){$("tiktok-status").textContent=tt?.status==="needs_credentials"?"Needs API credentials":tt?.status==="connected"?"Connected · auto-sync every 15 min":"Not connected";$("tiktok-status").classList.toggle("good",tt?.status==="connected")}
+  if($("tiktok-status")){$("tiktok-status").textContent=tt?.status==="connected"?"Connected · auto-sync every 15 min":"Not connected";$("tiktok-status").classList.toggle("good",tt?.status==="connected")}
   const reign=state.integrations.find(x=>x.provider==="reign");
   if($("reign-status")){
     const on=reign?.status==="connected";
