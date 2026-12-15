@@ -592,13 +592,24 @@ function adAccountsForCurrentRange(){
     if(!accounts.has(key))accounts.set(key,{key,provider:String(a.provider||"other"),account_id:String(a.account_id),account_name:String(a.account_name||a.account_id),spend:0});
     accounts.get(key).spend+=n(a.spend);
   }
-  return [...accounts.values()].sort((a,b)=>b.spend-a.spend);
+  const activeMeta=state.integrations.find(x=>x.provider==="meta"&&x.status==="connected");
+  if(activeMeta?.external_account_id){
+    const key="meta|"+activeMeta.external_account_id;
+    if(!accounts.has(key))accounts.set(key,{key,provider:"meta",account_id:activeMeta.external_account_id,
+      account_name:activeMeta.metadata?.account_name||"Selected Meta account (no data in range)",spend:0});
+  }
+  const preferred=activeMeta?.external_account_id?"meta|"+activeMeta.external_account_id:null;
+  return [...accounts.values()].sort((a,b)=>a.key===preferred?-1:b.key===preferred?1:b.spend-a.spend);
 }
 function renderAdAccountPicker(){
   const select=$("ad-account-filter");if(!select)return;
   const accounts=adAccountsForCurrentRange();
   // Never silently mix two different ad accounts in Ads or Creative Intelligence.
-  if(!accounts.some(a=>a.key===state.adAccount))state.adAccount=accounts[0]?.key||"";
+  if(!accounts.some(a=>a.key===state.adAccount)){
+    const meta=state.integrations.find(x=>x.provider==="meta"&&x.status==="connected");
+    const preferred=meta?.external_account_id?"meta|"+meta.external_account_id:"";
+    state.adAccount=accounts.find(a=>a.key===preferred)?.key||accounts[0]?.key||"";
+  }
   select.innerHTML=accounts.length?accounts.map(a=>
     '<option value="'+esc(a.key)+'">'+esc(a.provider.toUpperCase()+' · '+a.account_name+' ('+a.account_id+')')+'</option>'
   ).join(""):'<option value="">No accounts with data in this range</option>';
@@ -748,6 +759,15 @@ $("shopify-form").onsubmit=async e=>{
     state.addingStore=false;state.editingShopify=false;
     toast(j.message,j.permissions_ok===false?"bad":"good");
     await loadAll(j.store_id||state.store?.id);
+    if(j.permissions_ok){
+      try{
+        const synced=await invoke("syncShopify");
+        toast(synced.message||"Shopify orders imported");
+        await loadAll(j.store_id||state.store?.id);
+      }catch(syncError){
+        toast("Shopify connected but the first order import failed: "+(syncError.message||syncError),"bad");
+      }
+    }
   }catch(err){toast(err.message,"bad")}
 };
 if($("repair-shopify"))$("repair-shopify").onclick=async()=>{
@@ -833,6 +853,7 @@ if($("meta-account-select"))$("meta-account-select").onclick=async()=>{
   btn.disabled=true;btn.textContent="Updating connection…";
   try{
     const result=await invoke("selectMetaAccount",{account_id:id});
+    state.adAccount="meta|"+id;
     $("meta-account-message").textContent=result.message||"Account selected";
     const synced=await invoke("syncMeta");
     await loadAll();
