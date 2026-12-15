@@ -122,6 +122,45 @@ Deno.serve(async (req) => {
     return json({store,stores,integrations:safeIntegrations,runs:runs||[]});
   }
 
+  // Enumerate ad accounts using the already securely stored token. Never return tokens to the browser.
+  async function accessibleMetaAccounts(cred:any){
+    const version=String(cred.metadata?.api_version||"v23.0");
+    let next=`https://graph.facebook.com/${version}/me/adaccounts?fields=id,account_id,name,currency,account_status&limit=100`;
+    const result:any[]=[];
+    for(let page=0;page<5&&next;page++){
+      const response=await fetch(next,{headers:{"Authorization":"Bearer "+cred.access_token}});
+      const payload=await response.json();
+      if(!response.ok||payload.error)throw new Error(String(payload.error?.message||"Could not read Meta ad accounts"));
+      result.push(...(payload.data||[]).map((x:any)=>({
+        id:String(x.id||"act_"+x.account_id),name:String(x.name||"Ad account"),currency:String(x.currency||"USD"),
+        account_status:x.account_status
+      })));
+      const candidate=String(payload.paging?.next||"");
+      if(candidate && !candidate.startsWith("https://graph.facebook.com/"))throw new Error("Unexpected Meta pagination host");
+      next=candidate;
+    }
+    return result;
+  }
+  if(action==="listMetaAccounts" || action==="selectMetaAccount"){
+    const {data:credential,error:ce}=await admin.from("integration_credentials").select("*").eq("store_id",store.id)
+      .eq("provider","meta").eq("status","connected").order("updated_at",{ascending:false}).limit(1).maybeSingle();
+    if(ce||!credential?.access_token)return json({error:"Connect Meta first to discover your ad accounts"},400);
+    let accounts:any[];
+    try{accounts=await accessibleMetaAccounts(credential)}catch(e:any){return json({error:String(e?.message||e)},502)}
+    if(action==="listMetaAccounts"){
+      return json({ok:true,accounts,current_account_id:credential.external_account_id||null});
+    }
+    const selectedId=String(body.account_id||"");
+    const selected=accounts.find(x=>x.id===selectedId);
+    if(!selected)return json({error:"Choose an accessible Meta ad account from the list"},400);
+    const update=await admin.from("integration_credentials").update({
+      external_account_id:selectedId,status:"connected",last_error:null,
+      metadata:{...(credential.metadata||{}),account_name:selected.name},
+      updated_at:new Date().toISOString()
+    }).eq("id",credential.id);
+    if(update.error)return json({error:update.error.message},500);
+    return json({ok:true,message:"Selected "+selected.name+" for future automatic Meta syncs.",account:selected});
+  }
   if (action === "saveShopify") {
     const shop = String(body.shop_domain || "").toLowerCase().trim().replace(/^https?:\/\//,"").replace(/\/$/,"");
     if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(shop)) return json({error:"Enter your permanent *.myshopify.com store domain"},400);
