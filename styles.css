@@ -165,3 +165,8 @@ button:disabled{opacity:.52;cursor:not-allowed}
  .creative-detail-day small { grid-column:2; text-align:left; }
  .creative-detail-header h2 { font-size:20px; }
 }
+
+/* Functional account isolation control; visual redesign deferred. */
+.ad-account-control{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px;min-width:240px;max-width:100%}
+.ad-account-control select{max-width:min(420px,100%);min-width:190px;flex:1;border:1px solid var(--line);color:var(--text);background:var(--surface);padding:9px;border-radius:9px}
+@media(max-width:800px){.toolbar{flex-wrap:wrap}.ad-account-control{width:100%}.ad-account-control select{min-width:0}}
