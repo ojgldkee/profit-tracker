@@ -3,7 +3,7 @@ const SUPABASE_KEY="sb_publishable_Ow4gfh354q6hFXNtkEVIqg_VGUEbvqL";
 const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 const API=SUPABASE_URL+"/functions/v1/profit-api";
 
-const state={session:null,store:null,stores:[],addingStore:false,editingShopify:false,daily:[],dailyAll:[],previousDaily:[],ads:[],orders:[],products:[],expenses:[],creatives:[],creativeDaily:[],customerDaily:[],customerSummary:null,subscriptions:[],subscriptionSummary:null,subscriptionStatuses:[],cohortMonthly:[],cohortWeekly:[],anomalyAlerts:[],attributionSummary:[],attributionDaily:[],freshness:null,integrations:[],runs:[],range:7,provider:"all",authMode:"signin"};
+const state={session:null,store:null,stores:[],addingStore:false,editingShopify:false,daily:[],dailyAll:[],previousDaily:[],ads:[],orders:[],products:[],expenses:[],creatives:[],creativeDaily:[],customerDaily:[],customerSummary:null,subscriptions:[],subscriptionSummary:null,subscriptionStatuses:[],cohortMonthly:[],cohortWeekly:[],anomalyAlerts:[],attributionSummary:[],attributionDaily:[],freshness:null,integrations:[],runs:[],range:7,provider:"all",authMode:"signin",autoRangeAdjusted:false};
 
 const $=id=>document.getElementById(id);
 const money=(v,c="USD")=>new Intl.NumberFormat("en-US",{style:"currency",currency:c,maximumFractionDigits:2}).format(Number(v||0));
@@ -119,7 +119,16 @@ async function loadAll(preferredStoreId=null){
     if(state.store?.id)localStorage.setItem("pt_store_id",state.store.id);
     $("brand-store").textContent=state.store?.name||"My Store";
     renderStoreSwitcher();
-    await loadData();render();
+    await loadData();
+    // On a new session, reveal previously synced ads instead of showing a misleading empty 7-day page.
+    if(!state.autoRangeAdjusted && state.range===7 && state.daily.length===0
+       && state.dailyAll.some(x=>x.day<isoStart(7)) ){
+      state.autoRangeAdjusted=true;state.range=30;
+      $("range-select").value="30";
+      await loadData();
+      toast("No records for the last 7 days. Showing the last 30 days of historical data.");
+    }
+    render();
   }catch(err){toast(err.message,"bad")}
 }
 function renderStoreSwitcher(){
@@ -187,8 +196,14 @@ function render(){
   $("hero-profit").textContent=money(s.profit,currency);
   $("hero-margin").textContent=pct(s.margin)+" margin";
   $("hero-profit-order").textContent=money(s.profitOrder,currency)+" / order";
-  const health=s.margin>=.25?"Strong":s.margin>=.1?"Watch":s.profit>=0?"Thin":"Losing";
-  $("profit-health").textContent=health;$("profit-health").className=s.profit<0?"negative":"";
+  const hasShopifyOrders=state.daily.some(x=>n(x.orders)>0);
+  const shopifyReady=state.integrations.some(x=>x.provider==="shopify" && x.status==="connected" && x.last_sync_at);
+  const profitReady=hasShopifyOrders || shopifyReady;
+  const health=!profitReady?"Incomplete":s.margin>=.25?"Strong":s.margin>=.1?"Watch":s.profit>=0?"Thin":"Losing";
+  $("profit-health").textContent=health;$("profit-health").className=profitReady&&s.profit<0?"negative":"";
+  $("hero-profit").textContent=profitReady?money(s.profit,currency):"—";
+  $("hero-margin").textContent=profitReady?pct(s.margin)+" margin":"Shopify sales required";
+  $("hero-profit-order").textContent=profitReady?money(s.profitOrder,currency)+" / order":"Profit not calculated";
   $("setup-banner").classList.toggle("hidden",state.orders.length>0||state.integrations.length>0);
 
   renderComparisons(currency);
@@ -534,7 +549,11 @@ function renderAlerts(s){
     if(map[type])alerts.push(map[type]);
   });
   if(!state.orders.length)alerts.push(["warn","Shopify order data is missing","Connect and sync Shopify so Profit Tracker can calculate real revenue and COGS."]);
-  if(!state.ads.length)alerts.push(["warn","No ad spend in this date range","Connect Meta, Google or TikTok, or import a CSV."]);
+  if(!state.ads.length){
+    const latest=state.freshness?.latest_ad_day;
+    alerts.push(["warn",latest?"No recent advertising data":"No advertising data available",latest?"Latest imported ad activity was "+latest+". Verify the Meta ad account selected in Settings and refresh the sync.":"Connect a reporting account, then run its first sync."]);
+  }
+  if(state.ads.length && !state.orders.length)alerts.push(["warn","Ad spend imported, profit not ready","Advertising spend can be shown now, but Shopify orders and costs are still missing."]);
   if(s.profit<0)alerts.push(["bad","You are below contribution break-even","Selected-period contribution profit is "+money(s.profit)+"."]);
   else if(s.margin>0.25)alerts.push(["good","Healthy contribution margin",pct(s.margin)+" remains after product, operating and ad costs."]);
   if(s.adSpend&&s.mer<s.breakEvenRoas)alerts.push(["bad","Blended MER is below break-even",s.mer.toFixed(2)+"× MER vs "+s.breakEvenRoas.toFixed(2)+"× break-even ROAS."]);
@@ -678,7 +697,7 @@ function renderHealth(){
   $("health-dot").classList.toggle("good",synced&&!hasError);
   $("health-title").textContent=hardErrors?"Connection needs API credentials":adsStale?"Ad data is stale":synced?"Data syncing":shopify?.status==="connected"?"Shopify connected":"Setup incomplete";
   const last=state.integrations.map(x=>x.last_sync_at).filter(Boolean).sort().pop();
-  $("health-sub").textContent=adsStale?"Meta ledger is behind today":hardErrors?"Open Settings to repair":last?"Last sync "+new Date(last).toLocaleString():shopify?"Run your first sync":"Connect Shopify + ads";
+  $("health-sub").textContent=adsStale?(latest?"Last recorded ad activity: "+latest+" · check selected ad account":"No recent ads have been imported"):hardErrors?"Open Settings to repair":last?"Last sync "+new Date(last).toLocaleString():shopify?"Run your first sync":"Connect Shopify + ads";
 }
 $("shopify-form").onsubmit=async e=>{
   e.preventDefault();
