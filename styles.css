@@ -190,3 +190,23 @@ button:disabled{opacity:.52;cursor:not-allowed}
 .product-card:hover{border-color:#3a4656;transform:translateY(-1px)}
 @media(max-width:1100px){.fee-grid{grid-template-columns:1fr 1fr}.mini-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:780px){.fee-grid,.mini-grid{grid-template-columns:1fr 1fr}.form-actions{display:grid;grid-template-columns:1fr}}
+
+.product-grid{gap:14px}
+.product-card{display:flex;flex-direction:column;min-height:100%}
+.product-card h2{min-height:2.4em;line-height:1.25}
+.product-price-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;margin:12px 0 10px}
+.product-price-row label{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:#93a0b0}
+.product-price-row input{margin-top:6px;min-height:42px;border-radius:11px;background:#0c1118;border:1px solid #313b49}
+.product-price-row input:focus,.product-price-save:focus{outline:none;border-color:#7eabff;box-shadow:0 0 0 3px rgba(126,171,255,.2)}
+.product-price-save{min-height:42px;padding:0 16px;border-radius:11px}
+.product-total{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:11px 12px;border-radius:12px;background:linear-gradient(180deg,#121922,#0e141b);border:1px solid #2a3646}
+.product-total span{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#93a0b0}
+.product-total b{font-size:18px;font-variant-numeric:tabular-nums}
+.price-hint{display:block;margin:8px 0 0;color:#8e9aaa}
+.product-card .mini-grid{grid-template-columns:repeat(3,minmax(0,1fr));margin-top:12px}
+input:focus,select:focus{outline:none;border-color:#7eabff;box-shadow:0 0 0 3px rgba(126,171,255,.16)}
+button.primary{transition:transform .12s ease,filter .12s ease}
+button.primary:hover{filter:brightness(1.06)}
+button.primary:active{transform:translateY(1px)}
+@media(max-width:1100px){.product-card .mini-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:780px){.product-card .mini-grid{grid-template-columns:1fr 1fr}.product-price-row{grid-template-columns:1fr}}

@@ -4,7 +4,7 @@ const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 const API=SUPABASE_URL+"/functions/v1/profit-api";
 const META_API=SUPABASE_URL+"/functions/v1/profit-meta";
 
-const state={session:null,store:null,stores:[],addingStore:false,editingShopify:false,editingMeta:false,addingMeta:false,pendingMetaToken:"",pendingMetaAccounts:[],daily:[],dailyAll:[],previousDaily:[],ads:[],orders:[],products:[],expenses:[],creatives:[],creativeDaily:[],customerDaily:[],customerSummary:null,subscriptions:[],subscriptionSummary:null,subscriptionStatuses:[],cohortMonthly:[],cohortWeekly:[],anomalyAlerts:[],attributionSummary:[],attributionDaily:[],freshness:null,integrations:[],runs:[],range:7,provider:"all",adAccount:"",authMode:"signin",autoRangeAdjusted:false};
+const state={session:null,store:null,stores:[],addingStore:false,editingShopify:false,editingMeta:false,addingMeta:false,pendingMetaToken:"",pendingMetaAccounts:[],daily:[],dailyAll:[],previousDaily:[],ads:[],orders:[],products:[],expenses:[],creatives:[],creativeDaily:[],customerDaily:[],customerSummary:null,subscriptions:[],subscriptionSummary:null,subscriptionStatuses:[],cohortMonthly:[],cohortWeekly:[],anomalyAlerts:[],attributionSummary:[],attributionDaily:[],freshness:null,integrations:[],runs:[],catalog:[],range:7,provider:"all",adAccount:"",authMode:"signin",autoRangeAdjusted:false};
 
 const $=id=>document.getElementById(id);
 const money=(v,c="USD")=>new Intl.NumberFormat("en-US",{style:"currency",currency:c,maximumFractionDigits:2}).format(Number(v||0));
@@ -156,11 +156,12 @@ async function loadData(){
   const extendedStart=isoStart(extendedDays);
   const currentStart=isoStart(state.range);
   const storeId=state.store?.id;if(!storeId)return;
-  const [dailyAll,ads,orders,products,expenses,creatives,creativeDaily,customerDaily,customerSummary,subscriptions,subscriptionSummary,subscriptionStatuses,cohortMonthly,cohortWeekly,anomalyAlerts,attributionSummary,attributionDaily,freshness]=await Promise.all([
+  const [dailyAll,ads,orders,products,catalog,expenses,creatives,creativeDaily,customerDaily,customerSummary,subscriptions,subscriptionSummary,subscriptionStatuses,cohortMonthly,cohortWeekly,anomalyAlerts,attributionSummary,attributionDaily,freshness]=await Promise.all([
     sb.from("daily_profit").select("*").eq("store_id",storeId).gte("day",extendedStart).order("day"),
     sb.from("ad_daily").select("*").eq("store_id",storeId).gte("day",currentStart).order("spend",{ascending:false}),
     sb.from("order_profitability").select("*").eq("store_id",storeId).gte("created_at",currentStart+"T00:00:00Z").order("created_at",{ascending:false}).limit(500),
-    sb.from("product_profitability").select("*").eq("store_id",storeId).order("gross_contribution",{ascending:false}).limit(100),
+    sb.from("product_profitability").select("*").eq("store_id",storeId).order("gross_contribution",{ascending:false}).limit(200),
+    sb.from("products").select("id,title,list_price").eq("store_id",storeId),
     sb.from("expenses").select("*").eq("store_id",storeId).gte("day",currentStart).order("day",{ascending:false}),
     sb.from("creative_profitability").select("*").eq("store_id",storeId).order("profit",{ascending:false}).limit(300),
     sb.from("creative_daily_profitability").select("*").eq("store_id",storeId).gte("day",currentStart).order("day"),
@@ -176,7 +177,7 @@ async function loadData(){
     sb.from("attribution_daily_summary").select("*").eq("store_id",storeId).gte("day",currentStart),
     sb.from("data_freshness").select("*").eq("store_id",storeId).maybeSingle()
   ]);
-  for(const x of [dailyAll,ads,orders,products,expenses,creatives,creativeDaily,customerDaily,customerSummary,subscriptions,subscriptionSummary,subscriptionStatuses,cohortMonthly,cohortWeekly,anomalyAlerts,attributionSummary,attributionDaily,freshness])if(x.error)console.warn(x.error);
+  for(const x of [dailyAll,ads,orders,products,catalog,expenses,creatives,creativeDaily,customerDaily,customerSummary,subscriptions,subscriptionSummary,subscriptionStatuses,cohortMonthly,cohortWeekly,anomalyAlerts,attributionSummary,attributionDaily,freshness])if(x.error)console.warn(x.error);
   state.dailyAll=dailyAll.data||[];
   state.daily=state.dailyAll.filter(x=>x.day>=currentStart);
   const prevEnd=new Date(new Date(currentStart+"T00:00:00Z").getTime()-86400000).toISOString().slice(0,10);
@@ -186,7 +187,7 @@ async function loadData(){
   // Historic imports from other BM accounts stay in the database for audit, never in the active ledger.
   const allowed=new Set(connectedMetaAccounts().map(x=>metaAccountKey(x.external_account_id)));
   state.ads=(ads.data||[]).filter(a=>a.provider!=="meta"||allowed.has(metaAccountKey(a.account_id)));
-  state.orders=orders.data||[];state.products=products.data||[];state.expenses=expenses.data||[];
+  state.orders=orders.data||[];state.products=products.data||[];state.catalog=catalog.data||[];state.expenses=expenses.data||[];
   state.creatives=creatives.data||[];state.creativeDaily=creativeDaily.data||[];
   state.customerDaily=(customerDaily.data||[]).filter(x=>x.day>=currentStart);
   state.customerSummary=customerSummary.data||null;
@@ -689,6 +690,9 @@ function renderOrders(c){
   $("orders-body").innerHTML=arr.map(o=>'<tr><td><b>'+esc(o.order_name)+'</b></td><td>'+new Date(o.created_at).toLocaleString()+'</td><td>'+money(o.net_revenue,c)+'</td><td>'+money(o.cogs,c)+'</td><td>'+money(o.fulfillment_cost,c)+'</td><td>'+money(o.payment_fees,c)+'<small>'+(o.payment_fee_source==="custom"?"Custom processor fee":(o.payment_fee_estimated?"Estimated from "+esc(state.store?.shopify_plan||"Shopify")+" plan":"Actual Shopify fee"))+'</small></td><td>'+money(o.blended_ad_cost,c)+'</td><td class="'+(n(o.blended_contribution_profit)>=0?"positive":"negative")+'"><b>'+money(o.blended_contribution_profit,c)+'</b></td></tr>').join("")||'<tr><td colspan="8" class="empty">No Shopify orders synced.</td></tr>';
 }
 
+function catalogFor(title){
+  return (state.catalog||[]).filter(p=>p.title===title);
+}
 function renderProducts(c){
   const grouped=new Map();
   for(const row of state.products){
@@ -697,13 +701,58 @@ function renderProducts(c){
     cur.orders+=n(row.orders); cur.units+=n(row.units_sold); cur.net_revenue+=n(row.net_revenue); cur.gross_contribution+=n(row.gross_contribution||row.contribution_profit);
     grouped.set(key,cur);
   }
-  const cards=[...grouped.values()].sort((a,b)=>b.gross_contribution-a.gross_contribution);
+  for(const item of state.catalog||[]){
+    if(!grouped.has(item.title)) grouped.set(item.title,{product_title:item.title,orders:0,units:0,net_revenue:0,gross_contribution:0});
+  }
+  const cards=[...grouped.values()].sort((a,b)=>b.net_revenue-a.net_revenue||a.product_title.localeCompare(b.product_title));
+  const priced=cards.filter(p=>catalogFor(p.product_title).some(x=>x.list_price!=null));
+  const catalogTotal=priced.reduce((s,p)=>s+n(catalogFor(p.product_title)[0].list_price),0);
+  const salesTotal=cards.reduce((s,p)=>{
+    const price=catalogFor(p.product_title).find(x=>x.list_price!=null);
+    return s+(price?n(price.list_price)*p.units:0);
+  },0);
+  if($("product-summary")){
+    $("product-summary").innerHTML=[
+      metric("Products",String(cards.length),"In this store"),
+      metric("Prices set",String(priced.length),priced.length===cards.length?"Every product has a price":"Add the missing prices"),
+      metric("Catalog prices",money(catalogTotal,c),"Sum of the prices you set"),
+      metric("Total product sales",money(salesTotal,c),"Your price × units sold")
+    ].join("");
+  }
   $("product-grid").innerHTML=cards.length?cards.map(p=>{
+    const rows=catalogFor(p.product_title);
+    const saved=rows.find(x=>x.list_price!=null);
+    const price=saved?n(saved.list_price):null;
     const avg=p.units?p.net_revenue/p.units:0;
+    const total=price==null?null:price*p.units;
     const beCpa=p.orders?p.gross_contribution/p.orders:0;
     const beRoas=p.gross_contribution>0?p.net_revenue/p.gross_contribution:0;
-    return '<article class="product-card"><p class="kicker">PRODUCT ECONOMICS</p><h2>'+esc(p.product_title)+'</h2><div class="product-profit">'+money(p.gross_contribution,c)+'</div><small>gross contribution before fulfillment & ads</small><div class="mini-grid"><div class="mini-stat"><span>Avg price</span><b>'+money(avg,c)+'</b></div><div class="mini-stat"><span>Revenue</span><b>'+money(p.net_revenue,c)+'</b></div><div class="mini-stat"><span>Orders</span><b>'+p.orders+'</b></div><div class="mini-stat"><span>Break-even CPA</span><b>'+money(beCpa,c)+'</b></div><div class="mini-stat"><span>Break-even ROAS</span><b>'+beRoas.toFixed(2)+'×</b></div></div></article>';
-  }).join(""):'<div class="empty">Sync Shopify to see product economics.</div>';
+    const id=rows[0]?.id||"";
+    return '<article class="product-card" data-product="'+esc(id)+'">'
+      +'<p class="kicker">PRODUCT</p><h2>'+esc(p.product_title)+'</h2>'
+      +'<div class="product-price-row"><label>Your price<input class="product-price-input" type="number" min="0" step="0.01" inputmode="decimal" value="'+(price==null?"":price.toFixed(2))+'" placeholder="'+(avg?avg.toFixed(2):"0.00")+'" '+(id?"":"disabled")+'></label>'
+      +'<button class="primary product-price-save" type="button" '+(id?"":"disabled")+'>Save</button></div>'
+      +'<div class="product-total"><span>Total product price</span><b>'+(total==null?"Set a price":money(total,c))+'</b></div>'
+      +'<small class="price-hint">'+(price==null?(avg?"Sold average is "+money(avg,c)+". Save it or type your real price.":"No sales yet. Set the price you charge."):(p.units?p.units+" sold × "+money(price,c):"No units sold in this range"))+'</small>'
+      +'<div class="mini-grid"><div class="mini-stat"><span>Revenue</span><b>'+money(p.net_revenue,c)+'</b></div><div class="mini-stat"><span>Orders</span><b>'+p.orders+'</b></div><div class="mini-stat"><span>Units</span><b>'+p.units+'</b></div><div class="mini-stat"><span>Contribution</span><b>'+money(p.gross_contribution,c)+'</b></div><div class="mini-stat"><span>Break-even CPA</span><b>'+money(beCpa,c)+'</b></div><div class="mini-stat"><span>Break-even ROAS</span><b>'+beRoas.toFixed(2)+'×</b></div></div></article>';
+  }).join(""):'<div class="empty">Sync Shopify to see products, then set a price on each one.</div>';
+  $("product-grid").querySelectorAll(".product-price-save").forEach(btn=>btn.onclick=()=>saveProductPrice(btn));
+}
+async function saveProductPrice(btn){
+  const card=btn.closest(".product-card");
+  const id=card?.dataset.product;
+  const input=card.querySelector(".product-price-input");
+  const price=Number(input.value);
+  if(!id)return toast("This product is not in the catalog yet","bad");
+  if(!(price>=0)||input.value==="")return toast("Enter a product price","bad");
+  const title=card.querySelector("h2").textContent;
+  btn.disabled=true;
+  const {error}=await sb.from("products").update({list_price:price,updated_at:new Date().toISOString()}).eq("store_id",state.store.id).eq("title",title);
+  btn.disabled=false;
+  if(error)return toast(error.message,"bad");
+  for(const row of state.catalog) if(row.title===title) row.list_price=price;
+  toast("Saved "+money(price)+" for "+title);
+  renderProducts(state.store?.currency||"USD");
 }
 
 function renderExpenses(c){
