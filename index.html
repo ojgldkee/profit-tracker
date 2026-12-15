@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#090b0f"/>
   <title>Profit Tracker</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css"/>
-  <link rel="stylesheet" href="./styles.css?v=9"/>
+  <link rel="stylesheet" href="./styles.css?v=10"/>
 </head>
 <body>
 <div id="toast"></div>
@@ -149,6 +149,9 @@
     <section id="page-ads" class="page">
       <div class="toolbar">
         <div class="segmented" id="platform-filter"><button class="active" data-provider="all">All</button></div>
+        <label class="ad-account-control">Ad account
+          <select id="ad-account-filter" aria-label="Choose one advertising account"><option value="">Loading ad accounts…</option></select>
+        </label>
         <button class="secondary" data-jump="settings">+ Add ad source</button>
       </div>
       <div class="metric-grid" id="ads-metrics"></div>
@@ -159,6 +162,7 @@
     </section>
 
     <section id="page-creatives" class="page">
+      <p class="muted" id="creative-account-notice">Showing the advertising account selected on the Ads page.</p>
       <div class="metric-grid" id="creative-metrics"></div>
       <article class="card">
         <div class="card-head"><div><p class="kicker">TRUE CREATIVE ECONOMICS</p><h2>Creative dashboard</h2></div><small class="muted">Shopify-attributed orders + real product economics, not just platform ROAS.</small></div>
@@ -398,6 +402,6 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"></script>
-<script src="./app.js?v=10"></script>
+<script src="./app.js?v=11"></script>
 </body>
 </html>
