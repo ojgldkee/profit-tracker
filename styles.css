@@ -256,3 +256,14 @@ input::placeholder{color:#7d8b9c;-webkit-text-fill-color:#7d8b9c}
 .creative-media{position:relative;aspect-ratio:4/5;min-height:240px}
 .creative-media img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #toast{display:flex;flex-direction:column;gap:8px}
+
+.account-profit{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(260px,.8fr);gap:16px;margin:0 0 12px;padding:16px 18px;border:1px solid #2a3340;border-radius:16px;background:#10151c}
+.account-profit h2{margin:4px 0 6px;font-size:18px}
+.account-profit-list{display:grid;gap:8px}
+.account-profit-row{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:10px 12px;border-radius:12px;background:#0c1117;border:1px solid #263140}
+.account-profit-row b,.account-profit-row span,.account-profit-row small{display:block}
+.account-profit-row b{font-size:11px;letter-spacing:.06em;color:#9eb0c6}
+.account-profit-row span{font-size:14px}
+.account-profit-row small{color:#8090a3}
+.account-profit-row strong{font-variant-numeric:tabular-nums}
+@media(max-width:800px){.account-profit{grid-template-columns:1fr}}

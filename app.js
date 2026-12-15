@@ -4,7 +4,7 @@ const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 const API=SUPABASE_URL+"/functions/v1/profit-api";
 const META_API=SUPABASE_URL+"/functions/v1/profit-meta";
 
-const state={session:null,store:null,stores:[],addingStore:false,editingShopify:false,editingMeta:false,addingMeta:false,pendingMetaToken:"",pendingMetaAccounts:[],daily:[],dailyAll:[],previousDaily:[],ads:[],orders:[],products:[],expenses:[],creatives:[],creativeDaily:[],customerDaily:[],customerSummary:null,subscriptions:[],subscriptionSummary:null,subscriptionStatuses:[],cohortMonthly:[],cohortWeekly:[],anomalyAlerts:[],attributionSummary:[],attributionDaily:[],freshness:null,integrations:[],runs:[],catalog:[],assets:[],openAd:null,range:7,provider:"all",adAccount:"",authMode:"signin",autoRangeAdjusted:false};
+const state={session:null,store:null,stores:[],addingStore:false,editingShopify:false,editingMeta:false,addingMeta:false,pendingMetaToken:"",pendingMetaAccounts:[],daily:[],dailyAll:[],previousDaily:[],ads:[],orders:[],products:[],expenses:[],creatives:[],creativeDaily:[],customerDaily:[],customerSummary:null,subscriptions:[],subscriptionSummary:null,subscriptionStatuses:[],cohortMonthly:[],cohortWeekly:[],anomalyAlerts:[],attributionSummary:[],attributionDaily:[],freshness:null,integrations:[],runs:[],catalog:[],assets:[],excludedAds:[],openAd:null,range:7,provider:"all",adAccount:"",authMode:"signin",autoRangeAdjusted:false};
 
 const $=id=>document.getElementById(id);
 const money=(v,c="USD")=>new Intl.NumberFormat("en-US",{style:"currency",currency:c,maximumFractionDigits:2}).format(Number(v||0));
@@ -186,8 +186,10 @@ async function loadData(){
   state.previousDaily=state.dailyAll.filter(x=>x.day>=prevStart&&x.day<=prevEnd);
   // Only count the Meta account explicitly configured for the selected store.
   // Historic imports from other BM accounts stay in the database for audit, never in the active ledger.
+  const allAds=ads.data||[];
   const allowed=new Set(connectedMetaAccounts().map(x=>metaAccountKey(x.external_account_id)));
-  state.ads=(ads.data||[]).filter(a=>a.provider!=="meta"||allowed.has(metaAccountKey(a.account_id)));
+  state.excludedAds=allAds.filter(a=>a.provider==="meta"&&!allowed.has(metaAccountKey(a.account_id)));
+  state.ads=allAds.filter(a=>a.provider!=="meta"||allowed.has(metaAccountKey(a.account_id)));
   state.orders=orders.data||[];state.products=products.data||[];state.catalog=catalog.data||[];state.expenses=expenses.data||[];
   state.creatives=creatives.data||[];state.creativeDaily=creativeDaily.data||[];
   state.customerDaily=(customerDaily.data||[]).filter(x=>x.day>=currentStart);
@@ -208,8 +210,12 @@ function shopifyLedgerReady(){
 }
 function summary(rows=state.daily){
   const d=rows;
-  const gross=sum(d,"gross_sales"),net=sum(d,"net_revenue"),orders=sum(d,"orders"),adSpend=sum(d,"ad_spend"),cogs=sum(d,"cogs"),fulfillment=sum(d,"fulfillment_cost"),fees=sum(d,"payment_fees"),variable=sum(d,"variable_costs"),refunds=sum(d,"refunds"),expenses=sum(d,"expenses"),preAd=sum(d,"pre_ad_contribution"),profit=sum(d,"contribution_profit"),reported=sum(d,"platform_purchase_value");
-  return {gross,net,orders,adSpend,cogs,fulfillment,fees,variable,refunds,expenses,preAd,profit,reported,margin:net?profit/net:0,mer:adSpend?net/adSpend:0,platformRoas:adSpend?reported/adSpend:0,aov:orders?net/orders:0,cpa:orders?adSpend/orders:0,profitOrder:orders?profit/orders:0,breakEvenRoas:preAd>0?net/preAd:0};
+  const gross=sum(d,"gross_sales"),net=sum(d,"net_revenue"),orders=sum(d,"orders"),adSpend=sum(d,"ad_spend"),cogs=sum(d,"cogs"),fulfillment=sum(d,"fulfillment_cost"),fees=sum(d,"payment_fees"),variable=sum(d,"variable_costs"),refunds=sum(d,"refunds"),expenses=sum(d,"expenses"),shipping=sum(d,"shipping_revenue"),discounts=sum(d,"discounts"),reported=sum(d,"platform_purchase_value");
+  const withShipping=gross-discounts+shipping;
+  const collected=Math.abs(net-withShipping)<0.05?Math.max(0,net-refunds):net;
+  const preAd=collected-cogs-fulfillment-fees-variable;
+  const profit=preAd-adSpend-expenses;
+  return {gross,net,orders,adSpend,cogs,fulfillment,fees,variable,refunds,expenses,shipping,discounts,collected,preAd,profit,reported,margin:collected?profit/collected:0,mer:adSpend?collected/adSpend:0,platformRoas:adSpend?reported/adSpend:0,aov:orders?collected/orders:0,cpa:orders?adSpend/orders:0,profitOrder:orders?profit/orders:0,breakEvenRoas:preAd>0?collected/preAd:0};
 }
 
 function metric(label,value,sub="",tone=""){return '<button type="button" class="metric metric-click '+tone+'" data-metric="'+esc(label)+'"><span>'+esc(label)+'</span><b>'+esc(value)+'</b><small>'+esc(sub)+'</small></button>'}
@@ -683,12 +689,43 @@ function renderTopAds(){
     $("top-ads-body").innerHTML=arr.map(a=>'<tr><td><b>'+esc(a.ad_name)+'</b><small>'+esc(a.data_strength||"early")+' data</small></td><td><span class="provider">'+providerIcon(a.provider)+' '+esc(a.provider)+'</span></td><td>'+money(a.spend)+'</td><td>'+money(a.revenue)+'</td><td>'+n(a.true_roas).toFixed(2)+'×</td><td>'+Math.round(n(a.orders))+'</td><td><span class="signal '+esc(a.recommendation||"watch")+'" title="'+esc(a.decision_reason||"")+'">'+esc(a.recommendation||"watch")+'</span></td></tr>').join("");
   }else $("top-ads-body").innerHTML='<tr><td colspan="7" class="empty">No ad activity in this date range.</td></tr>';
 }
+function spendByAccount(rows){
+  const map=new Map();
+  (rows||[]).forEach(a=>{
+    const key=(a.provider||"other")+"|"+(a.account_id||"");
+    if(!map.has(key))map.set(key,{key,provider:a.provider||"other",account_id:a.account_id||"",name:a.account_name||a.account_id||"Ad account",spend:0});
+    const x=map.get(key);
+    x.spend+=n(a.spend);
+    if(a.account_name)x.name=a.account_name;
+  });
+  return [...map.values()].filter(x=>x.spend>0).sort((a,b)=>b.spend-a.spend);
+}
+function accountLabel(list){
+  if(!list.length)return "No ad account in this range";
+  return list.map(a=>a.name||a.provider).join(" + ");
+}
 function renderProfit(s,c){
   const ready=shopifyLedgerReady();
-  $("profit-metrics").innerHTML=[metric("Gross sales",ready?money(s.gross,c):"—"),metric("Net revenue",ready?money(s.net,c):"—"),metric("Pre-ad contribution",ready?money(s.preAd,c):"—"),metric("Ad spend",money(s.adSpend,c)),metric("Profit",ready?money(s.profit,c):"—",ready?"Estimated contribution":"Requires Shopify orders",ready?(s.profit>=0?"good":"bad"):""),metric("Margin",ready?pct(s.margin):"—")].join("");
+  const included=spendByAccount(state.ads);
+  const excluded=spendByAccount(state.excludedAds);
+  const names=accountLabel(included);
   const missingSupplier=missingSupplierTitles().length;
-  const rows=[["Gross sales",s.gross,"plus"],["Discounts",-sum(state.daily,"discounts"),"minus"],["Refunds",-s.refunds,"minus"],[missingSupplier?"Supplier cost not entered":"Supplier cost",-s.cogs,"minus"],["Fulfillment",-s.fulfillment,"minus"],["Payment fees",-s.fees,"minus"],["Variable costs",-s.variable,"minus"],["Ad spend",-s.adSpend,"minus"],["Operating expenses",-s.expenses,"minus"],[missingSupplier?"Profit before supplier":"True contribution profit",s.profit,"total"]];
-  const max=Math.max(1,s.gross);
+  const profitLabel=missingSupplier?"Before supplier":"After known costs";
+  $("profit-metrics").innerHTML=[
+    metric("Collected revenue",ready?money(s.collected,c):"—","Sales + shipping − refunds"),
+    metric("Pre-ad contribution",ready?money(s.preAd,c):"—",missingSupplier?"Supplier cost still missing":"After product and fee costs"),
+    metric("Ad spend",money(s.adSpend,c),names),
+    metric("Profit",ready?money(s.profit,c):"—",ready?profitLabel:"Requires Shopify orders",ready?(s.profit>=0?"good":"bad"):""),
+    metric("Margin",ready?pct(s.margin):"—",ready?profitLabel+" · "+names:""),
+    metric("Ad accounts",String(included.length),included.length?"Included in this margin":"No spend in this range")
+  ].join("");
+  const accountRows=included.map(a=>'<div class="account-profit-row"><div><b>'+esc(a.provider.toUpperCase())+'</b><span>'+esc(a.name)+'</span><small>'+esc(a.account_id)+'</small></div><strong>'+money(a.spend,c)+'</strong></div>').join("");
+  const excludedNote=excluded.length?'<p class="muted">Not in this margin: '+excluded.map(a=>esc(a.name)+" ("+money(a.spend,c)+")").join(", ")+'. Those accounts are not connected to this store.</p>':'';
+  if($("profit-accounts")){
+    $("profit-accounts").innerHTML=included.length?('<div class="account-profit"><div><p class="kicker">AD ACCOUNTS IN THIS MARGIN</p><h2>'+esc(names)+'</h2>'+excludedNote+'</div><div class="account-profit-list">'+accountRows+'</div></div>'):'';
+  }
+  const rows=[["Gross sales",s.gross,"plus"],["Shipping",s.shipping,"plus"],["Discounts",-s.discounts,"minus"],["Refunds",-s.refunds,"minus"],[missingSupplier?"Supplier cost not entered":"Supplier cost",-s.cogs,"minus"],["Fulfillment",-s.fulfillment,"minus"],["Payment fees",-s.fees,"minus"],["Variable costs",-s.variable,"minus"],["Ad spend",-s.adSpend,"minus"],["Operating expenses",-s.expenses,"minus"],[missingSupplier?"Profit before supplier":"Contribution profit",s.profit,"total"]];
+  const max=Math.max(1,s.collected,s.gross);
   $("waterfall").innerHTML=!ready?'<div class="empty">Advertising spend has imported. Connect and sync Shopify before viewing a profit waterfall.</div>':rows.map(r=>'<div class="water-row '+r[2]+'"><span>'+esc(r[0])+'</span><div class="water-track"><i style="width:'+Math.min(100,Math.abs(r[1])/max*100)+'%"></i></div><b>'+(r[1]<0?"−":"")+money(Math.abs(r[1]),c)+'</b></div>').join("");
 }
 
