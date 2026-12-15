@@ -682,6 +682,32 @@ if($("cancel-shopify-edit"))$("cancel-shopify-edit").onclick=()=>{
 };
 $("meta-form").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{const j=await invoke("saveMeta",Object.fromEntries(f));toast(j.message);await loadAll()}catch(err){toast(err.message,"bad")}};
 if($("google-form"))$("google-form").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{const j=await invoke("saveGoogle",Object.fromEntries(f));toast(j.message);await loadAll()}catch(err){toast(err.message,"bad")}};
+if($("tiktok-oauth-form"))$("tiktok-oauth-form").onsubmit=async e=>{
+  e.preventDefault();
+  const form=e.target,button=form.querySelector('button[type="submit"]');
+  if(button.disabled)return;
+  const payload=Object.fromEntries(new FormData(form));
+  payload.store_id=state.store?.id;
+  if(!payload.store_id)return toast("Select your store before authorizing TikTok","bad");
+  const session=state.session;
+  if(!session?.access_token)return toast("Sign in to Profit Tracker first","bad");
+  button.disabled=true;
+  button.textContent="Starting secure TikTok authorization…";
+  try{
+    const response=await fetch("https://mujnjfllyklnuydoiotj.supabase.co/functions/v1/tiktok-oauth",{
+      method:"POST",
+      headers:{"content-type":"application/json","authorization":"Bearer "+session.access_token,"apikey":SUPABASE_KEY},
+      body:JSON.stringify(payload)
+    });
+    const result=await response.json();
+    if(!response.ok||!result.authorization_url)throw new Error(result.error||"Could not start TikTok authorization");
+    form.elements.namedItem("app_secret").value="";
+    window.location.assign(result.authorization_url);
+  }catch(err){
+    toast(err.message||String(err),"bad");
+    button.disabled=false;button.textContent="Authorize TikTok automatically";
+  }
+};
 if($("tiktok-form"))$("tiktok-form").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{const j=await invoke("saveTikTok",Object.fromEntries(f));toast(j.message);await loadAll()}catch(err){toast(err.message,"bad")}};
 $("sync-shopify").onclick=()=>sync("syncShopify",$("sync-shopify"));
 $("sync-meta").onclick=()=>sync("syncMeta",$("sync-meta"));
