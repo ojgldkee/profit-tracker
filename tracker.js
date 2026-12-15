@@ -18,12 +18,8 @@ let first={};
 try{first=JSON.parse(localStorage.getItem(firstKey)||"{}")}catch{}
 const params=new URLSearchParams(location.search);
 function cookie(name){
-  const safeName=name.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
-  const m=document.cookie.match(new RegExp("(?:^|; )"+safeName+"=([^;]*)"));
-  return m?decodeURIComponent(m[1]):null;
-}
-const current={")+"=([^;]*)"));
-  return m?decodeURIComponent(m[1]):null;
+  const m=document.cookie.split('; ').find(part=>part.startsWith(name+'='));
+  return m?decodeURIComponent(m.slice(name.length+1)):null;
 }
 const current={
   utm_source:params.get("utm_source")||null,
