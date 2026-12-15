@@ -170,3 +170,23 @@ button:disabled{opacity:.52;cursor:not-allowed}
 .ad-account-control{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px;min-width:240px;max-width:100%}
 .ad-account-control select{max-width:min(420px,100%);min-width:190px;flex:1;border:1px solid var(--line);color:var(--text);background:var(--surface);padding:9px;border-radius:9px}
 @media(max-width:800px){.toolbar{flex-wrap:wrap}.ad-account-control{width:100%}.ad-account-control select{min-width:0}}
+
+.settings-section-label{margin:6px 0 10px}
+.settings-section-label h2{margin:0;font-size:18px}
+.settings-stack{display:grid;gap:12px;margin-bottom:8px}
+.fee-card .muted{margin-top:0}
+.fee-grid{display:grid;grid-template-columns:140px 140px auto auto auto;gap:10px;align-items:end}
+.fee-grid label{font-size:11px;color:#9aa6b4}
+.fee-grid input[type="number"]{display:block;width:100%;margin-top:6px;border:1px solid var(--line);background:#0b0e13;color:white;border-radius:10px;padding:10px}
+.fee-check{display:flex;align-items:center;gap:8px;min-height:44px}
+.fee-check input{width:auto;margin:0}
+.form-actions{display:flex;gap:8px;flex-wrap:wrap}
+.account-choices{display:grid;gap:8px;margin:10px 0}
+.account-choice{display:flex;gap:10px;align-items:flex-start;background:#121820;border:1px solid #2a3340;border-radius:12px;padding:10px 12px}
+.account-choice b,.account-choice small{display:block}
+.account-choice small{color:#8b95a5;margin-top:2px}
+.mini-grid{grid-template-columns:repeat(5,minmax(0,1fr))}
+.product-card{transition:border-color .15s ease,transform .15s ease}
+.product-card:hover{border-color:#3a4656;transform:translateY(-1px)}
+@media(max-width:1100px){.fee-grid{grid-template-columns:1fr 1fr}.mini-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:780px){.fee-grid,.mini-grid{grid-template-columns:1fr 1fr}.form-actions{display:grid;grid-template-columns:1fr}}

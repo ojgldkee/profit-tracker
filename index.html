@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#090b0f"/>
   <title>Profit Tracker</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css"/>
-  <link rel="stylesheet" href="./styles.css?v=11"/>
+  <link rel="stylesheet" href="./styles.css?v=16"/>
 </head>
 <body>
 <div id="toast"></div>
@@ -213,6 +213,17 @@
     </section>
 
     <section id="page-expenses" class="page">
+      <article class="card fee-card">
+        <div class="card-head"><div><p class="kicker">PROCESSOR</p><h2>3rd-party processing fees</h2></div></div>
+        <p class="muted">Use your real processor rate instead of Shopify Payments. Percent plus a flat fee per order. Saving with custom fees on recalculates every existing order. Shopify syncs keep using this rate until you turn it off.</p>
+        <div class="fee-grid">
+          <label>Percent<input id="fee-percent" type="number" min="0" step="0.01" value="2.90"></label>
+          <label>Flat fee<input id="fee-flat" type="number" min="0" step="0.01" value="0.30"></label>
+          <label class="fee-check"><input id="fee-use" type="checkbox"> Use custom fees</label>
+          <button class="primary" id="save-fees" type="button">Save fees</button>
+          <button class="secondary" id="recalc-fees" type="button">Recalculate all fees</button>
+        </div>
+      </article>
       <div class="grid2">
         <article class="card">
           <div class="card-head"><div><p class="kicker">ADD EXPENSE</p><h2>Operating expense</h2></div></div>
@@ -275,6 +286,10 @@
         </div>
       </article>
 
+      <div class="settings-section-label"><p class="kicker">CONNECTED</p><h2>Active integrations</h2></div>
+      <div id="meta-connected-list" class="settings-stack"></div>
+
+      <div class="settings-section-label"><p class="kicker">AVAILABLE</p><h2>Add a connection</h2></div>
       <div class="settings-grid">
         <article id="shopify-card" class="card integration-card featured">
           <div class="integration-top">
@@ -316,24 +331,20 @@
           </form>
         </article>
 
-        <article class="card integration-card">
-          <div class="integration-top"><div class="platform-icon meta brand-logo"><i class="fa-brands fa-meta"></i></div><div><p class="kicker">ADS</p><h2>Meta Ads</h2><p>Spend, purchases, campaigns, ad sets and creative performance.</p></div><span id="meta-status" class="status-badge">Not connected</span></div>
+        <article id="meta-card" class="card integration-card">
+          <div class="integration-top"><div class="platform-icon meta brand-logo"><i class="fa-brands fa-meta"></i></div><div><p class="kicker">ADS</p><h2>Meta Ads</h2><p>Connect one or more ad accounts. Tokens stay on the server.</p></div><span id="meta-status" class="status-badge">Not connected</span></div>
           <form id="meta-form" class="form-grid">
-            <label class="span2">Meta access token<input name="access_token" type="password" placeholder="Marketing API access token" required></label>
-            <label class="span2">Ad account ID<input name="account_id" placeholder="act_123... (optional if auto-discovered)"></label>
-            <button class="primary large" type="submit">Connect Meta</button>
-            <button id="sync-meta" class="secondary large" type="button">Sync Meta now</button>
-          </form>
-          <div class="help-box">
-            <b>Connected but not showing your active ads?</b>
-            <p>Find every ad account that your Meta API token can access. Choose the account where your current campaigns run, then sync again. This doesn't change your campaigns.</p>
-            <button id="meta-accounts-refresh" class="secondary" type="button">Find my Meta ad accounts</button>
-            <div id="meta-account-picker" class="hidden" style="margin-top:12px">
-              <label for="meta-account-options">Use this advertising account</label>
-              <select id="meta-account-options" style="width:100%;margin:8px 0"></select>
-              <button id="meta-account-select" class="secondary" type="button">Use selected account and sync</button>
-              <p id="meta-account-message" class="muted" aria-live="polite"></p>
+            <label class="span2">Meta access token<input name="access_token" type="password" placeholder="Marketing API access token" autocomplete="new-password" required></label>
+            <div class="span2 form-actions">
+              <button class="primary" type="submit">Find ad accounts</button>
+              <button id="cancel-meta-edit" class="secondary" type="button">Cancel</button>
             </div>
+          </form>
+          <div id="meta-account-picker" class="hidden">
+            <p class="muted">Select the accounts to connect. Accounts already on this store stay connected.</p>
+            <div id="meta-account-options" class="account-choices"></div>
+            <button id="meta-account-select" class="primary" type="button">Connect selected accounts</button>
+            <p id="meta-account-message" class="muted" aria-live="polite"></p>
           </div>
         </article>
 
@@ -403,6 +414,6 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"></script>
-<script src="./app.js?v=14"></script>
+<script src="./app.js?v=16"></script>
 </body>
 </html>
