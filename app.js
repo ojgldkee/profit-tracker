@@ -169,7 +169,12 @@ async function loadData(){
   const prevEnd=new Date(new Date(currentStart+"T00:00:00Z").getTime()-86400000).toISOString().slice(0,10);
   const prevStart=new Date(new Date(currentStart+"T00:00:00Z").getTime()-state.range*86400000).toISOString().slice(0,10);
   state.previousDaily=state.dailyAll.filter(x=>x.day>=prevStart&&x.day<=prevEnd);
-  state.ads=ads.data||[];state.orders=orders.data||[];state.products=products.data||[];state.expenses=expenses.data||[];
+  // Only count the Meta account explicitly configured for the selected store.
+  // Historic imports from other BM accounts stay in the database for audit, never in the active ledger.
+  const activeMeta=state.integrations.find(x=>x.provider==="meta"&&x.status==="connected");
+  const metaAccount=activeMeta?.external_account_id||"";
+  state.ads=(ads.data||[]).filter(a=>a.provider!=="meta"||(metaAccount&&String(a.account_id)===String(metaAccount)));
+  state.orders=orders.data||[];state.products=products.data||[];state.expenses=expenses.data||[];
   state.creatives=creatives.data||[];state.creativeDaily=creativeDaily.data||[];
   state.customerDaily=(customerDaily.data||[]).filter(x=>x.day>=currentStart);
   state.customerSummary=customerSummary.data||null;
