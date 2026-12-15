@@ -161,7 +161,7 @@ async function loadData(){
     sb.from("ad_daily").select("*").eq("store_id",storeId).gte("day",currentStart).order("spend",{ascending:false}),
     sb.from("order_profitability").select("*").eq("store_id",storeId).gte("created_at",currentStart+"T00:00:00Z").order("created_at",{ascending:false}).limit(500),
     sb.from("product_profitability").select("*").eq("store_id",storeId).order("gross_contribution",{ascending:false}).limit(200),
-    sb.from("products").select("id,title,list_price").eq("store_id",storeId),
+    sb.from("products").select("id,title,supplier_cost,website_price").eq("store_id",storeId),
     sb.from("expenses").select("*").eq("store_id",storeId).gte("day",currentStart).order("day",{ascending:false}),
     sb.from("creative_profitability").select("*").eq("store_id",storeId).order("profit",{ascending:false}).limit(300),
     sb.from("creative_daily_profitability").select("*").eq("store_id",storeId).gte("day",currentStart).order("day"),
@@ -693,6 +693,12 @@ function renderOrders(c){
 function catalogFor(title){
   return (state.catalog||[]).filter(p=>p.title===title);
 }
+function moneyInput(value){
+  const raw=String(value??"").replace(/[^0-9.]/g,"");
+  if(raw===""||raw===".") return null;
+  const num=Number(raw);
+  return Number.isFinite(num)?num:null;
+}
 function renderProducts(c){
   const grouped=new Map();
   for(const row of state.products){
@@ -705,54 +711,76 @@ function renderProducts(c){
     if(!grouped.has(item.title)) grouped.set(item.title,{product_title:item.title,orders:0,units:0,net_revenue:0,gross_contribution:0});
   }
   const cards=[...grouped.values()].sort((a,b)=>b.net_revenue-a.net_revenue||a.product_title.localeCompare(b.product_title));
-  const priced=cards.filter(p=>catalogFor(p.product_title).some(x=>x.list_price!=null));
-  const catalogTotal=priced.reduce((s,p)=>s+n(catalogFor(p.product_title)[0].list_price),0);
-  const salesTotal=cards.reduce((s,p)=>{
-    const price=catalogFor(p.product_title).find(x=>x.list_price!=null);
-    return s+(price?n(price.list_price)*p.units:0);
+  const withSite=cards.filter(p=>catalogFor(p.product_title).some(x=>x.website_price!=null));
+  const withCost=cards.filter(p=>catalogFor(p.product_title).some(x=>x.supplier_cost!=null));
+  const profitTotal=cards.reduce((s,p)=>{
+    const row=catalogFor(p.product_title)[0];
+    if(!row||row.website_price==null||row.supplier_cost==null) return s;
+    return s+(n(row.website_price)-n(row.supplier_cost))*p.units;
   },0);
   if($("product-summary")){
     $("product-summary").innerHTML=[
       metric("Products",String(cards.length),"In this store"),
-      metric("Prices set",String(priced.length),priced.length===cards.length?"Every product has a price":"Add the missing prices"),
-      metric("Catalog prices",money(catalogTotal,c),"Sum of the prices you set"),
-      metric("Total product sales",money(salesTotal,c),"Your price × units sold")
+      metric("Website prices",String(withSite.length),"Pulled from Shopify"),
+      metric("Supplier costs",String(withCost.length),withCost.length?"Sourcing prices saved":"Add what you pay"),
+      metric("Profit after supplier",money(profitTotal,c),"Website price minus supplier cost")
     ].join("");
   }
   $("product-grid").innerHTML=cards.length?cards.map(p=>{
     const rows=catalogFor(p.product_title);
-    const saved=rows.find(x=>x.list_price!=null);
-    const price=saved?n(saved.list_price):null;
-    const avg=p.units?p.net_revenue/p.units:0;
-    const total=price==null?null:price*p.units;
-    const beCpa=p.orders?p.gross_contribution/p.orders:0;
-    const beRoas=p.gross_contribution>0?p.net_revenue/p.gross_contribution:0;
-    const id=rows[0]?.id||"";
-    return '<article class="product-card" data-product="'+esc(id)+'">'
+    const siteVals=rows.map(r=>r.website_price).filter(v=>v!=null).map(n);
+    const site=siteVals.find(v=>v>0)??(siteVals.length?siteVals[0]:null);
+    const costRow=rows.find(r=>r.supplier_cost!=null);
+    const cost=costRow?n(costRow.supplier_cost):null;
+    const row=rows[0];
+    const unit=site!=null&&cost!=null?site-cost:null;
+    const total=unit!=null?unit*p.units:null;
+    const id=row?.id||"";
+    return '<article class="product-card" data-product="'+esc(id)+'" data-site="'+(site==null?"":site)+'" data-units="'+p.units+'">'
       +'<p class="kicker">PRODUCT</p><h2>'+esc(p.product_title)+'</h2>'
-      +'<div class="product-price-row"><label>Your price<input class="product-price-input" type="number" min="0" step="0.01" inputmode="decimal" value="'+(price==null?"":price.toFixed(2))+'" placeholder="'+(avg?avg.toFixed(2):"0.00")+'" '+(id?"":"disabled")+'></label>'
-      +'<button class="primary product-price-save" type="button" '+(id?"":"disabled")+'>Save</button></div>'
-      +'<div class="product-total"><span>Total product price</span><b>'+(total==null?"Set a price":money(total,c))+'</b></div>'
-      +'<small class="price-hint">'+(price==null?(avg?"Sold average is "+money(avg,c)+". Save it or type your real price.":"No sales yet. Set the price you charge."):(p.units?p.units+" sold × "+money(price,c):"No units sold in this range"))+'</small>'
-      +'<div class="mini-grid"><div class="mini-stat"><span>Revenue</span><b>'+money(p.net_revenue,c)+'</b></div><div class="mini-stat"><span>Orders</span><b>'+p.orders+'</b></div><div class="mini-stat"><span>Units</span><b>'+p.units+'</b></div><div class="mini-stat"><span>Contribution</span><b>'+money(p.gross_contribution,c)+'</b></div><div class="mini-stat"><span>Break-even CPA</span><b>'+money(beCpa,c)+'</b></div><div class="mini-stat"><span>Break-even ROAS</span><b>'+beRoas.toFixed(2)+'×</b></div></div></article>';
-  }).join(""):'<div class="empty">Sync Shopify to see products, then set a price on each one.</div>';
-  $("product-grid").querySelectorAll(".product-price-save").forEach(btn=>btn.onclick=()=>saveProductPrice(btn));
+      +'<div class="site-price"><span>Website price</span><b>'+(site==null?"Not on Shopify yet":money(site,c))+'</b><small>From your store</small></div>'
+      +'<div class="supplier-box"><div class="supplier-top"><span>Supplier price</span><b class="supplier-readout">'+(cost==null?"Not set":money(cost,c))+'</b></div>'
+      +'<input class="supplier-input" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="0.00" value="'+(cost==null?"":cost.toFixed(2))+'" '+(id?"":"disabled")+' aria-label="Supplier price">'
+      +'<button class="primary supplier-save" type="button" '+(id?"":"disabled")+'>Save supplier price</button></div>'
+      +'<div class="profit-pair"><div><span>Profit / unit</span><b class="unit-profit">'+(unit==null?"—":money(unit,c))+'</b></div><div><span>Profit on units sold</span><b class="total-profit">'+(total==null?"—":money(total,c))+'</b></div></div>'
+      +'<div class="mini-grid"><div class="mini-stat"><span>Revenue</span><b>'+money(p.net_revenue,c)+'</b></div><div class="mini-stat"><span>Orders</span><b>'+p.orders+'</b></div><div class="mini-stat"><span>Units</span><b>'+p.units+'</b></div><div class="mini-stat"><span>Contribution</span><b>'+money(p.gross_contribution,c)+'</b></div></div></article>';
+  }).join(""):'<div class="empty">Sync Shopify to load website prices, then add the supplier cost.</div>';
+  $("product-grid").querySelectorAll(".product-card").forEach(card=>{
+    const input=card.querySelector(".supplier-input");
+    const save=card.querySelector(".supplier-save");
+    if(!input||!save)return;
+    input.oninput=()=>paintSupplier(card);
+    save.onclick=()=>saveSupplierCost(save);
+  });
 }
-async function saveProductPrice(btn){
+function paintSupplier(card){
+  const input=card.querySelector(".supplier-input");
+  const cost=moneyInput(input.value);
+  const site=card.dataset.site===""?null:n(card.dataset.site);
+  const units=n(card.dataset.units);
+  const c=state.store?.currency||"USD";
+  card.querySelector(".supplier-readout").textContent=cost==null?"Not set":money(cost,c);
+  const unit=cost==null||site==null?null:site-cost;
+  card.querySelector(".unit-profit").textContent=unit==null?"—":money(unit,c);
+  card.querySelector(".total-profit").textContent=unit==null?"—":money(unit*units,c);
+  card.querySelector(".unit-profit").classList.toggle("negative",unit!=null&&unit<0);
+  card.querySelector(".total-profit").classList.toggle("negative",unit!=null&&unit<0);
+}
+async function saveSupplierCost(btn){
   const card=btn.closest(".product-card");
-  const id=card?.dataset.product;
-  const input=card.querySelector(".product-price-input");
-  const price=Number(input.value);
-  if(!id)return toast("This product is not in the catalog yet","bad");
-  if(!(price>=0)||input.value==="")return toast("Enter a product price","bad");
+  const input=card.querySelector(".supplier-input");
+  const cost=moneyInput(input.value);
   const title=card.querySelector("h2").textContent;
+  if(!card.dataset.product)return toast("This product is not in the catalog yet","bad");
+  if(cost==null)return toast("Type the supplier price","bad");
   btn.disabled=true;
-  const {error}=await sb.from("products").update({list_price:price,updated_at:new Date().toISOString()}).eq("store_id",state.store.id).eq("title",title);
+  const {error}=await sb.rpc("set_supplier_cost",{p_store_id:state.store.id,p_title:title,p_cost:cost});
   btn.disabled=false;
   if(error)return toast(error.message,"bad");
-  for(const row of state.catalog) if(row.title===title) row.list_price=price;
-  toast("Saved "+money(price)+" for "+title);
-  renderProducts(state.store?.currency||"USD");
+  for(const row of state.catalog) if(row.title===title) row.supplier_cost=cost;
+  toast("Supplier price saved. Profit updated.");
+  paintSupplier(card);
+  await loadData();
 }
 
 function renderExpenses(c){

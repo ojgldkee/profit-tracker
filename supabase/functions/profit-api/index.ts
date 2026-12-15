@@ -807,9 +807,42 @@ Deno.serve(async (req) => {
         written++;
       }
 
+      let catalogUpdated = 0;
+      try {
+        const catalogQuery = `query Catalog($cursor:String){
+          products(first:100, after:$cursor){
+            pageInfo{hasNextPage endCursor}
+            nodes{id title variants(first:20){nodes{price}}}
+          }
+        }`;
+        let cursor: string | null = null;
+        for (let page=0; page<10; page++) {
+          const cr = await fetch(`https://${shop}/admin/api/${version}/graphql.json`,{
+            method:"POST",
+            headers:{"content-type":"application/json","x-shopify-access-token":shopifyAccessToken},
+            body:JSON.stringify({query:catalogQuery,variables:{cursor}})
+          });
+          const cp = await cr.json();
+          const conn = cp.data?.products;
+          if (!conn) break;
+          for (const product of conn.nodes || []) {
+            const prices = (product.variants?.nodes || []).map((v:any)=>num(v.price)).filter((v:number)=>Number.isFinite(v));
+            const paid = prices.filter((v:number)=>v>0);
+            const website = paid.length ? Math.min(...paid) : (prices.length ? 0 : null);
+            await admin.from("products").upsert({
+              store_id:store.id,shopify_product_id:product.id,title:product.title,
+              website_price:website,updated_at:new Date().toISOString()
+            },{onConflict:"store_id,shopify_product_id"});
+            catalogUpdated++;
+          }
+          if (!conn.pageInfo?.hasNextPage) break;
+          cursor = conn.pageInfo.endCursor;
+        }
+      } catch (_catalogError) {}
+
       await admin.from("stores").update({last_shopify_sync_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",store.id);
       await admin.from("integration_credentials").update({last_sync_at:new Date().toISOString(),last_error:null}).eq("id",cred.id);
-      if (runId) await admin.from("sync_runs").update({status:"success",finished_at:new Date().toISOString(),rows_written:written,message:"Shopify + attribution sync complete",details:{attributed,subscriptions}}).eq("id",runId);
+      if (runId) await admin.from("sync_runs").update({status:"success",finished_at:new Date().toISOString(),rows_written:written,message:"Shopify + attribution sync complete",details:{attributed,subscriptions,catalog:catalogUpdated}}).eq("id",runId);
       const testCount=orders.filter((x:any)=>Boolean(x.test)).length;
       return json({ok:true,message:"Synced "+written+" Shopify orders ("+historyDays+"-day history). "+testCount+" test order"+(testCount===1?" was":"s were")+" excluded from analytics."+(hasCustomers?"":" Customer/LTV features are limited until read_customers is granted."),rows:written,attributed,subscriptions,test_orders:testCount,plan,history_days:historyDays,customer_features:hasCustomers,missing_optional_scopes:missingOptional});
     } catch (e:any) {
