@@ -771,6 +771,36 @@ if($("tiktok-oauth-form"))$("tiktok-oauth-form").onsubmit=async e=>{
 };
 if($("tiktok-form"))$("tiktok-form").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{const j=await invoke("saveTikTok",Object.fromEntries(f));toast(j.message);await loadAll()}catch(err){toast(err.message,"bad")}};
 $("sync-shopify").onclick=()=>sync("syncShopify",$("sync-shopify"));
+if($("meta-accounts-refresh"))$("meta-accounts-refresh").onclick=async()=>{
+  const btn=$("meta-accounts-refresh"),old=btn.textContent;
+  btn.disabled=true;btn.textContent="Finding ad accounts…";
+  try{
+    const result=await invoke("listMetaAccounts");
+    const options=$("meta-account-options");
+    options.innerHTML=(result.accounts||[]).map(a=>
+      '<option value="'+esc(a.id)+'">'+esc(a.name)+' ('+esc(a.id)+') · '+esc(a.currency)+'</option>'
+    ).join("");
+    if(!result.accounts?.length)throw new Error("This Meta token has no accessible ad accounts. Assign the ad account to the system user in Business Settings.");
+    if(result.accounts.some(a=>a.id===result.current_account_id))options.value=result.current_account_id;
+    $("meta-account-picker").classList.remove("hidden");
+    $("meta-account-message").textContent="Currently selected: "+(result.current_account_id||"Not set")+". Select the account that has your recent campaigns.";
+  }catch(err){toast(err.message||String(err),"bad")}
+  finally{btn.disabled=false;btn.textContent=old}
+};
+if($("meta-account-select"))$("meta-account-select").onclick=async()=>{
+  const btn=$("meta-account-select"),old=btn.textContent;
+  const id=$("meta-account-options").value;
+  if(!id)return toast("Select an account first","bad");
+  btn.disabled=true;btn.textContent="Updating connection…";
+  try{
+    const result=await invoke("selectMetaAccount",{account_id:id});
+    $("meta-account-message").textContent=result.message||"Account selected";
+    const synced=await invoke("syncMeta");
+    await loadAll();
+    toast((result.message||"Meta account selected")+" "+(synced.message||"Sync completed"));
+  }catch(err){toast(err.message||String(err),"bad")}
+  finally{btn.disabled=false;btn.textContent=old}
+};
 $("sync-meta").onclick=()=>sync("syncMeta",$("sync-meta"));
 if($("sync-google"))$("sync-google").onclick=()=>sync("syncGoogle",$("sync-google"));
 if($("sync-tiktok"))$("sync-tiktok").onclick=()=>sync("syncTikTok",$("sync-tiktok"));
