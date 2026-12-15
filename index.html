@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#090b0f"/>
   <title>Profit Tracker</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css"/>
-  <link rel="stylesheet" href="./styles.css?v=23"/>
+  <link rel="stylesheet" href="./styles.css?v=24"/>
 </head>
 <body>
 <div id="toast"></div>
@@ -267,6 +267,18 @@
         </div>
       </div>
 
+      <article id="reign-card" class="card integration-card">
+        <div class="integration-top"><div class="platform-icon"><i class="fa-solid fa-rotate"></i></div><div><p class="kicker">SUBSCRIPTIONS</p><h2>Reign billing</h2><p>Pull subscription status, rebills and failed charges. The API key is saved in Supabase only.</p></div><span id="reign-status" class="status-badge">Not connected</span></div>
+        <form id="reign-form" class="form-grid">
+          <label>API key<input name="api_key" type="password" autocomplete="off" placeholder="reign_live_..." spellcheck="false"></label>
+          <div class="form-actions">
+            <button class="primary" type="submit">Connect and sync</button>
+            <button id="reign-sync" class="secondary" type="button">Sync now</button>
+          </div>
+        </form>
+        <p id="reign-status-line" class="muted">Create a read key in Reign under Developers, then API Keys.</p>
+      </article>
+
       <article id="shopify-connected-summary" class="card connected-store-card hidden">
         <div class="connected-store-main">
           <div class="platform-icon shopify brand-logo"><i class="fa-brands fa-shopify"></i></div>
@@ -421,6 +433,6 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"></script>
-<script src="./app.js?v=23"></script>
+<script src="./app.js?v=24"></script>
 </body>
 </html>

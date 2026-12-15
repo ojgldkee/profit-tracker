@@ -125,6 +125,11 @@ function openPage(page){
   document.querySelectorAll(".page").forEach(p=>p.classList.toggle("active",p.id==="page-"+page));
   $("page-title").textContent=page[0].toUpperCase()+page.slice(1);
   $("page-kicker").textContent=({overview:"FINANCIAL TRUTH",profit:"CONTRIBUTION ECONOMICS",ads:"MEDIA PERFORMANCE",creatives:"CREATIVE ECONOMICS",customers:"CUSTOMER ECONOMICS",subscriptions:"SUBSCRIPTION ECONOMICS",orders:"ORDER ECONOMICS",products:"PRODUCT ECONOMICS",expenses:"COST CONTROL",settings:"DATA CONNECTIONS"})[page]||"PROFIT TRACKER";
+  if(page==="profit" && state.session && state.store?.id){
+    state.range=1;
+    if($("range-select"))$("range-select").value="1";
+    loadData().then(()=>render()).catch(err=>toast(err.message||"Could not load today","bad"));
+  }
 }
 
 $("range-select").onchange=async e=>{state.range=Number(e.target.value);await loadData();render()};
@@ -138,6 +143,8 @@ if($("store-select"))$("store-select").onchange=async e=>{
 
 async function loadAll(preferredStoreId=null){
   try{
+    const picked=Number($("range-select")?.value||0);
+    if(picked)state.range=picked;
     const saved=preferredStoreId||localStorage.getItem("pt_store_id")||state.store?.id||null;
     const status=await invoke("getStatus",{store_id:saved});
     state.store=status.store;state.stores=status.stores||[];state.integrations=status.integrations||[];state.runs=status.runs||[];
@@ -190,6 +197,12 @@ async function loadData(){
     sb.from("data_freshness").select("*").eq("store_id",storeId).maybeSingle(),
     sb.from("creatives").select("provider,account_id,ad_id,ad_name,campaign_name,adset_name,thumbnail_url,media_url,media_type,primary_text,headline,first_seen_at,metadata").eq("store_id",storeId)
   ]);
+  const reignSubs=await sb.from("reign_subscriptions").select("reign_id,status,product_names,price_cents,currency,next_billing_at,billing_cycle,customer_id").eq("store_id",storeId);
+  const reignTx=await sb.from("reign_transactions").select("reign_id,created_at,type,subscription_type,outcome,amount_cents,currency,billing_cycle,is_salvage,is_upsell,customer_id").eq("store_id",storeId).gte("created_at",zonedMidnight(currentStart)).order("created_at",{ascending:false}).limit(500);
+  if(reignSubs.error)console.warn(reignSubs.error);
+  if(reignTx.error)console.warn(reignTx.error);
+  state.reignSubs=reignSubs.data||[];
+  state.reignTx=reignTx.data||[];
   for(const x of [dailyAll,ads,orders,products,catalog,expenses,creatives,creativeDaily,customerDaily,customerSummary,subscriptions,subscriptionSummary,subscriptionStatuses,cohortMonthly,cohortWeekly,anomalyAlerts,attributionSummary,attributionDaily,freshness,assets])if(x.error)console.warn(x.error);
   state.dailyAll=dailyAll.data||[];
   state.daily=state.dailyAll.filter(x=>x.day>=currentStart);
@@ -506,6 +519,28 @@ function renderCustomers(currency){
 }
 
 function renderSubscriptions(currency){
+  const reign=state.integrations.find(x=>x.provider==="reign"&&x.status==="connected");
+  const subs=state.reignSubs||[];
+  const tx=(state.reignTx||[]).filter(x=>x.outcome==="succeeded");
+  if(reign||subs.length){
+    const active=subs.filter(x=>x.status==="active"||x.status==="salvage");
+    const canceled=subs.filter(x=>x.status==="canceled");
+    const rebill=tx.filter(x=>x.subscription_type==="rebill").reduce((s,x)=>s+n(x.amount_cents),0)/100;
+    const initial=tx.filter(x=>x.subscription_type==="initial").reduce((s,x)=>s+n(x.amount_cents),0)/100;
+    const churn=subs.length?canceled.length/subs.length:0;
+    $("subscription-metrics").innerHTML=[
+      metric("Subscriptions",String(subs.length),active.length+" active · "+canceled.length+" canceled"),
+      metric("Rebill revenue",money(rebill,currency),"Succeeded rebills in this date range"),
+      metric("First charges",money(initial,currency),"New subscription charges in this range"),
+      metric("Churn",pct(churn),"Canceled ÷ subscriptions from Reign"),
+      metric("In salvage",String(subs.filter(x=>x.status==="salvage").length),"Failed charge being retried"),
+      metric("Next bills",String(active.filter(x=>x.next_billing_at).length),"Active subscriptions with a next charge")
+    ].join("");
+    $("subscriptions-body").innerHTML=subs.length?subs.slice(0,80).map(x=>'<tr><td><b>'+esc(x.product_names||"Subscription")+'</b><small>'+esc(x.customer_id||"")+'</small></td><td><span class="status-badge '+(x.status==="active"?"good":"")+'">'+esc(x.status||"unknown")+'</span></td><td>'+(x.billing_cycle??"—")+'</td><td>—</td><td>'+money((x.price_cents||0)/100,x.currency||currency)+'</td><td>—</td><td>—</td><td colspan="3">'+esc(x.next_billing_at?new Date(x.next_billing_at).toLocaleString():"No next bill")+'</td><td></td></tr>').join(""):'<tr><td colspan="11" class="empty">Reign is connected. Click Sync subscriptions in Settings.</td></tr>';
+    if($("cohort-monthly"))$("cohort-monthly").innerHTML='<div class="empty">Reign billing is connected. Cohort heatmaps still need more billing history.</div>';
+    if($("cohort-weekly"))$("cohort-weekly").innerHTML='<div class="empty">Rebill and first-charge totals above come from Reign transactions.</div>';
+    return;
+  }
   const ss=state.subscriptionSummary||{},arr=state.subscriptions||[];
   const statusMap=Object.fromEntries((state.subscriptionStatuses||[]).map(x=>[x.subscription_contract_id,x]));
   const confirmedStatuses=(state.subscriptionStatuses||[]).filter(x=>x.status_confirmed);
@@ -526,7 +561,7 @@ function renderSubscriptions(currency){
     return '<tr><td><b>'+esc(String(x.subscription_contract_id).split("|").slice(-1)[0])+'</b><small>'+new Date(x.first_order_at).toLocaleDateString()+'</small></td>'+
       '<td><span class="status-badge '+(confirmed?"good":"")+'">'+esc(label)+'</span><small>'+(confirmed?"Confirmed":"Inferred")+'</small></td>'+
       '<td>'+x.orders+'</td><td>'+x.rebill_orders+'</td><td>'+money(x.first_order_profit,currency)+'</td><td>'+money(x.rebill_revenue,currency)+'</td><td>'+money(x.ltv_revenue,currency)+'</td><td>'+money(x.contribution_30d,currency)+'</td><td>'+money(x.contribution_60d,currency)+'</td><td>'+money(x.contribution_90d,currency)+'</td><td>'+(x.cac_payback_days==null?"—":x.cac_payback_days+"d")+'</td></tr>';
-  }).join(""):'<tr><td colspan="11" class="empty">Sync Shopify to detect subscription orders and rebills.</td></tr>';
+  }).join(""):'<tr><td colspan="11" class="empty">No Shopify selling plans. Connect Reign in Settings to load subscription billing.</td></tr>';
 }
 
 function cohortHeatmap(rows,labelKey,prefix,currency){
@@ -1044,6 +1079,17 @@ function renderSettings(){
   if($("meta-card"))$("meta-card").classList.toggle("hidden",liveMeta.length>0&&!state.addingMeta&&!state.editingMeta);
   if($("google-status")){$("google-status").textContent=go?"Connected":"Not connected";$("google-status").classList.toggle("good",!!go)}
   if($("tiktok-status")){$("tiktok-status").textContent=tt?.status==="needs_credentials"?"Needs API credentials":tt?.status==="connected"?"Connected · auto-sync every 15 min":"Not connected";$("tiktok-status").classList.toggle("good",tt?.status==="connected")}
+  const reign=state.integrations.find(x=>x.provider==="reign");
+  if($("reign-status")){
+    const on=reign?.status==="connected";
+    $("reign-status").textContent=on?"Connected":"Not connected";
+    $("reign-status").classList.toggle("good",on);
+  }
+  if($("reign-status-line")){
+    $("reign-status-line").textContent=reign?.status==="connected"
+      ?(reign.metadata?.account_name||"Reign")+" · "+(reign.metadata?.subscriptions||0)+" subscriptions · last sync "+(reign.last_sync_at?new Date(reign.last_sync_at).toLocaleString():"not yet")
+      :"Paste a read key from Reign → Developers → API Keys. The key stays in Supabase, not in the page source.";
+  }
 
   $("integration-list").innerHTML=state.integrations.length?state.integrations.map(x=>'<div class="integration-row"><div class="integration-name">'+providerIcon(x.provider)+'<div><b>'+esc(x.provider)+'</b><small>'+(x.metadata?.sync_mode==="chatgpt_connector"?"Hourly connector sync · ":"")+(x.last_sync_at?"Last synced "+new Date(x.last_sync_at).toLocaleString():x.status==="needs_credentials"?"API credentials required":"Connected · sync not run yet")+(x.last_error?'<br>'+esc(x.last_error):'')+'</small></div></div><span class="status-badge '+(x.last_error||x.status==="needs_credentials"?"":"good")+'">'+(x.status==="needs_credentials"?"Needs keys":x.last_error?"Needs attention":(x.metadata?.automatic?"Auto":"Connected"))+'</span></div>').join(""):'<div class="empty">No API connections yet.</div>';
 }
@@ -1061,6 +1107,36 @@ function renderHealth(){
   const last=state.integrations.map(x=>x.last_sync_at).filter(Boolean).sort().pop();
   $("health-sub").textContent=adsStale?(latest?"Last recorded ad activity: "+latest+" · check selected ad account":"No recent ads have been imported"):hardErrors?"Open Settings to repair":last?"Last sync "+new Date(last).toLocaleString():shopify?"Run your first sync":"Connect Shopify + ads";
 }
+async function callReign(action,apiKey){
+  const token=state.session?.access_token;
+  if(!token)throw new Error("Sign in first");
+  const r=await fetch(SUPABASE_URL+"/functions/v1/profit-reign",{method:"POST",headers:{"content-type":"application/json","authorization":"Bearer "+token,"apikey":SUPABASE_KEY},body:JSON.stringify({action,store_id:state.store?.id,api_key:apiKey||""})});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok||j.error)throw new Error(j.error||"Reign request failed");
+  return j;
+}
+if($("reign-form"))$("reign-form").onsubmit=async e=>{
+  e.preventDefault();
+  const btn=e.target.querySelector('button[type="submit"]');
+  btn.disabled=true;
+  try{
+    const res=await callReign("connect",new FormData(e.target).get("api_key"));
+    e.target.reset();
+    await loadAll();
+    toast("Reign connected. "+res.subscriptions+" subscriptions, "+res.transactions+" charges.");
+  }catch(err){toast(err.message,"bad")}
+  finally{btn.disabled=false}
+};
+if($("reign-sync"))$("reign-sync").onclick=async()=>{
+  const btn=$("reign-sync");
+  btn.disabled=true;
+  try{
+    const res=await callReign("sync");
+    await loadAll();
+    toast("Reign synced. "+res.subscriptions+" subscriptions.");
+  }catch(err){toast(err.message,"bad")}
+  finally{btn.disabled=false}
+};
 $("shopify-form").onsubmit=async e=>{
   e.preventDefault();
   const form=e.target;
