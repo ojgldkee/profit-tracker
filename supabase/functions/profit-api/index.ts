@@ -194,12 +194,26 @@ Deno.serve(async (req) => {
     let finalClientSecret=clientSecret||existingCred?.refresh_token||"";
 
     if(finalClientId&&finalClientSecret){
-      const rr=await fetch(`https://${shop}/admin/oauth/access_token`,{
-        method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},
-        body:new URLSearchParams({grant_type:"client_credentials",client_id:finalClientId,client_secret:finalClientSecret})
-      });
-      const payload=await rr.json();
-      if(!rr.ok||!payload.access_token) return json({error:payload.error_description||payload.error||"Shopify connection failed. Check the Client ID, Client secret, app install, and released scopes."},400);
+      let rr:Response;
+      try{
+        rr=await fetch(`https://${shop}/admin/oauth/access_token`,{
+          method:"POST",headers:{"content-type":"application/x-www-form-urlencoded","accept":"application/json"},
+          redirect:"manual",
+          body:new URLSearchParams({grant_type:"client_credentials",client_id:finalClientId,client_secret:finalClientSecret})
+        });
+      }catch(e:any){
+        return json({error:"Cannot reach Shopify's token service for "+shop+". Check that this is the permanent .myshopify.com domain of the store where the app is installed."},502);
+      }
+      if(rr.status>=300&&rr.status<400){
+        return json({error:"Shopify redirected the token request (HTTP "+rr.status+"). Check the permanent .myshopify.com store domain, that the app is installed on this store, and that the app belongs to the same Shopify organization."},400);
+      }
+      const contentType=rr.headers.get("content-type")||"";
+      const raw=await rr.text();
+      let payload:any={};
+      try{payload=JSON.parse(raw)}catch{
+        return json({error:"Shopify returned a webpage instead of an API token (HTTP "+rr.status+", "+(contentType||"unknown content type")+"). Verify the permanent .myshopify.com domain in Shopify Admin → Settings → Domains, and install the released developer app on that same store. No credentials were saved."},400);
+      }
+      if(!rr.ok||!payload.access_token) return json({error:String(payload.error_description||payload.error||payload.message||"Shopify connection failed. Check the Client ID, Client secret, app installation, and scopes.").slice(0,400)},400);
       accessToken=payload.access_token; expiresAt=Date.now()+Number(payload.expires_in||86399)*1000; scope=String(payload.scope||scope||""); authMode="client_credentials";
     }
 
@@ -211,7 +225,10 @@ Deno.serve(async (req) => {
     const probeResponse=await fetch(`https://${shop}/admin/api/${version}/graphql.json`,{
       method:"POST",headers:{"content-type":"application/json","x-shopify-access-token":accessToken},body:JSON.stringify({query:probeQuery})
     });
-    const probe=await probeResponse.json();
+    let probe:any={};
+    try{probe=await probeResponse.json()}catch{
+      return json({error:"Shopify Admin GraphQL returned an unexpected webpage (HTTP "+probeResponse.status+"). Check that the app is installed, its Admin API scopes are released, and the shop domain is correct."},400);
+    }
     if(!probeResponse.ok||probe.errors?.some((e:any)=>!String(e.message||"").includes("currentAppInstallation"))){
       return json({error:probe.errors?.[0]?.message||"Shopify token could not access the Admin API."},400);
     }
