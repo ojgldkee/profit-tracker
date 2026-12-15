@@ -17,10 +17,20 @@ export default function Home(){
   const [shop,setShop]=useState("");
   const [syncing,setSyncing]=useState("");
   const [message,setMessage]=useState("");
+  const [feePercent,setFeePercent]=useState(2.9);
+  const [feeFlat,setFeeFlat]=useState(0.30);
+  const [useCustomFees,setUseCustomFees]=useState(false);
+  const [savingFees,setSavingFees]=useState(false);
 
   async function load(){
     const r=await fetch("/api/dashboard",{cache:"no-store"});
-    setData(await r.json());
+    const json=await r.json();
+    setData(json);
+    if(json.feeSettings){
+      setFeePercent(json.feeSettings.percent||2.9);
+      setFeeFlat(json.feeSettings.flat||0.30);
+      setUseCustomFees(!!json.feeSettings.useCustom);
+    }
   }
   useEffect(()=>{load().catch(()=>{});},[]);
 
@@ -30,6 +40,15 @@ export default function Home(){
     const json=await r.json().catch(()=>({}));
     setMessage(r.ok?(json.message||provider+" synced"):(json.error||"Sync failed"));
     setSyncing("");
+    if(r.ok) load();
+  }
+
+  async function saveFees(){
+    setSavingFees(true); setMessage("");
+    const r=await fetch("/api/settings/fees",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({percent:feePercent,flat:feeFlat,useCustom:useCustomFees})});
+    const json=await r.json().catch(()=>({}));
+    setMessage(r.ok?(json.message||"Fees saved"):(json.error||"Failed to save fees"));
+    setSavingFees(false);
     if(r.ok) load();
   }
 
@@ -104,11 +123,37 @@ export default function Home(){
         <div className="table-wrap"><table><thead><tr><th>Order</th><th>Time</th><th>Revenue</th><th>COGS</th><th>Fulfillment</th><th>Fees</th><th>Allocated ads</th><th>Profit</th></tr></thead><tbody>{data.orders.map((o:any)=><tr key={o.name}><td><b>{o.name}</b></td><td>{o.date}</td><td>{money(o.revenue)}</td><td>{money(o.cogs)}</td><td>{money(o.shipping)}</td><td>{money(o.fees)}</td><td>{money(o.adCost)}</td><td className={o.profit<0?"loss":"gain"}><b>{money(o.profit)}</b></td></tr>)}</tbody></table></div>
       </section>}
 
-      {tab==="Products"&&<section className="product-grid">{data.products.map((p:any)=><article className="panel product" key={p.name}><span className="eyebrow">PRODUCT PROFITABILITY</span><h2>{p.name}</h2><strong>{money(p.profit)}</strong><small>contribution profit</small><div className="product-stats"><div><span>Revenue</span><b>{money(p.revenue)}</b></div><div><span>Margin</span><b>{pct(p.margin)}</b></div><div><span>Break-even CPA</span><b>{money(p.breakEvenCpa)}</b></div><div><span>Break-even ROAS</span><b>{p.breakEvenRoas.toFixed(2)}×</b></div></div></article>)}</section>}
+      {tab==="Products"&&<section className="product-grid">{data.products.map((p:any)=><article className="panel product" key={p.name}>
+        <span className="eyebrow">PRODUCT ECONOMICS</span>
+        <h2>{p.name}</h2>
+        <strong>{money(p.profit)}</strong>
+        <small>gross contribution before fulfillment & ads</small>
+        <div className="product-stats">
+          <div><span>Avg price</span><b>{money(p.avgPrice||0)}</b></div>
+          <div><span>Revenue</span><b>{money(p.revenue)}</b></div>
+          <div><span>Orders</span><b>{p.orders}</b></div>
+          <div><span>Break-even CPA</span><b>{money(p.breakEvenCpa)}</b></div>
+          <div><span>Break-even ROAS</span><b>{(p.breakEvenRoas||0).toFixed(2)}×</b></div>
+        </div>
+      </article>)}</section>}
 
-      {tab==="Expenses"&&<><section className="panel"><div className="section-head"><div><p className="eyebrow">COST ENGINE</p><h2>Costs Profit Tracker should subtract</h2></div></div>
-        <div className="cost-grid">{["Product COGS","Fulfillment / 3PL","Shipping labels","Payment processing","Subscription apps","Chargebacks","Creator costs","Other variable expense"].map((x,i)=><div className="cost-card" key={x}><span>{x}</span><b>{i<4?"Automated when available":"Add rule"}</b><small>{i===0?"Shopify variant cost or override":i===3?"Actual Shopify transaction fees preferred":"Fixed, % of revenue, per order or daily"}</small></div>)}</div>
-      </section><section className="panel formula"><h3>Cost precedence</h3><p>Actual transaction/order cost → product-specific override → store-wide rule → fallback estimate. Profit Tracker always shows which source was used.</p></section></>}
+      {tab==="Expenses"&&<>
+        <section className="panel">
+          <div className="section-head"><div><p className="eyebrow">PROCESSOR FEES</p><h2>Custom 3rd-party processing fees</h2></div></div>
+          <p className="subtle" style={{marginBottom:14}}>Override Shopify transaction fees with your actual processor rates (e.g. Stripe, PayPal, or other 3rd party). Re-sync Shopify after saving to apply to existing orders.</p>
+          <div className="fee-form" style={{display:"grid",gridTemplateColumns:"1fr 1fr auto auto",gap:12,alignItems:"end"}}>
+            <label>Percent %<input type="number" step="0.01" value={feePercent} onChange={e=>setFeePercent(Number(e.target.value))} style={{display:"block",width:"100%",marginTop:6,background:"#0d1014",border:"1px solid #242a33",color:"white",padding:"10px",borderRadius:10}}/></label>
+            <label>Flat fee $<input type="number" step="0.01" value={feeFlat} onChange={e=>setFeeFlat(Number(e.target.value))} style={{display:"block",width:"100%",marginTop:6,background:"#0d1014",border:"1px solid #242a33",color:"white",padding:"10px",borderRadius:10}}/></label>
+            <label style={{display:"flex",alignItems:"center",gap:8,marginBottom:10}}><input type="checkbox" checked={useCustomFees} onChange={e=>setUseCustomFees(e.target.checked)}/> Use custom fees</label>
+            <button className="primary" disabled={savingFees} onClick={saveFees} style={{height:42}}>{savingFees?"Saving…":"Save fees"}</button>
+          </div>
+          {message&&<div className="status-message" style={{marginTop:12}}>{message}</div>}
+        </section>
+        <section className="panel"><div className="section-head"><div><p className="eyebrow">COST ENGINE</p><h2>Costs Profit Tracker should subtract</h2></div></div>
+          <div className="cost-grid">{["Product COGS","Fulfillment / 3PL","Shipping labels","Payment processing","Subscription apps","Chargebacks","Creator costs","Other variable expense"].map((x,i)=><div className="cost-card" key={x}><span>{x}</span><b>{i<4?"Automated when available":"Add rule"}</b><small>{i===0?"Shopify variant cost or override":i===3?"Actual Shopify transaction fees or custom override":"Fixed, % of revenue, per order or daily"}</small></div>)}</div>
+        </section>
+        <section className="panel formula"><h3>Cost precedence</h3><p>Custom processor fees (when enabled) → actual Shopify transaction fees → product-specific override → store-wide rule → fallback estimate.</p></section>
+      </>}
 
       {tab==="Cash"&&<><section className="metrics"><Metric label="Booked profit" value={money(s.contributionProfit)} sub="Accounting profit"/><Metric label="Net revenue" value={money(s.netRevenue)}/><Metric label="Ad cash out" value={money(s.adSpend)} sub="Meta spend accrued"/><Metric label="Refund exposure" value={money(s.refunds)}/></section><section className="panel empty-state"><h2>Cash reconciliation</h2><p>Once Shopify Payments payout access is connected, this page reconciles pending payouts, paid payouts, refunds and ad cash outflow separately from booked profit.</p></section></>}
 
