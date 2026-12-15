@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#090b0f"/>
   <title>Profit Tracker</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css"/>
-  <link rel="stylesheet" href="./styles.css?v=19"/>
+  <link rel="stylesheet" href="./styles.css?v=20"/>
 </head>
 <body>
 <div id="toast"></div>
@@ -220,10 +220,13 @@
         <p class="muted">Use your real processor rate instead of Shopify Payments. Percent plus a flat fee per order. Saving with custom fees on recalculates every existing order. Shopify syncs keep using this rate until you turn it off.</p>
         <div class="fee-grid">
           <label>Percent<input id="fee-percent" type="number" min="0" step="0.01" value="2.90"></label>
-          <label>Flat fee<input id="fee-flat" type="number" min="0" step="0.01" value="0.30"></label>
-          <label class="fee-check"><input id="fee-use" type="checkbox"> Use custom fees</label>
-          <button class="primary" id="save-fees" type="button">Save fees</button>
-          <button class="secondary" id="recalc-fees" type="button">Recalculate all fees</button>
+          <label>Flat fee per order<input id="fee-flat" type="number" min="0" step="0.01" value="0.30"></label>
+          <label class="fee-check"><input id="fee-use" type="checkbox"> Use this rate instead of Shopify</label>
+        </div>
+        <div class="fee-actions">
+          <button class="primary" id="save-fees" type="button">Save and apply</button>
+          <button class="secondary" id="recalc-fees" type="button">Recalculate existing orders</button>
+          <button class="secondary" id="fee-off" type="button">Turn custom fees off</button>
         </div>
       </article>
       <div class="grid2">
@@ -416,6 +419,6 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"></script>
-<script src="./app.js?v=19"></script>
+<script src="./app.js?v=20"></script>
 </body>
 </html>

@@ -44,8 +44,9 @@ function creativeCopy(creative: any) {
   const primary = creative?.body || link.message || video.message || "";
   const headline = creative?.title || link.name || video.title || "";
   const videoId = creative?.video_id || video.video_id || "";
-  const thumb = creative?.thumbnail_url || creative?.image_url || "";
-  const image = creative?.image_url || creative?.thumbnail_url || "";
+  const full = video.image_url || link.picture || creative?.image_url || "";
+  const thumb = full || creative?.thumbnail_url || "";
+  const image = full || creative?.image_url || creative?.thumbnail_url || "";
   return { primary: String(primary || ""), headline: String(headline || ""), thumb: String(thumb || ""), image: String(image || ""), video: Boolean(videoId || spec.video_data) };
 }
 

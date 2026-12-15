@@ -15,7 +15,7 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&
 const localISO=(d=new Date())=>{const y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,"0"),day=String(d.getDate()).padStart(2,"0");return y+"-"+m+"-"+day};
 const addLocalDays=(days,from=new Date())=>{const d=new Date(from);d.setDate(d.getDate()+days);return localISO(d)};
 const isoStart=days=>addLocalDays(-(days-1));
-const toast=(msg,type="good")=>{const d=document.createElement("div");d.className="toast "+type;d.textContent=msg;$("toast").appendChild(d);setTimeout(()=>d.remove(),4200)};
+const toast=(msg,type="good")=>{const box=$("toast");box.querySelectorAll(".toast").forEach(x=>x.remove());const d=document.createElement("div");d.className="toast "+type;d.textContent=msg;box.appendChild(d);setTimeout(()=>d.remove(),4200)};
 
 async function invoke(action,payload={}){
   const token=state.session?.access_token;
@@ -711,7 +711,7 @@ function renderAdDetail(ad,c){
   $("ad-detail").classList.remove("hidden");
   $("ads-ledger").classList.add("hidden");
   $("ad-detail").innerHTML='<button class="secondary ad-back" type="button"><i class="fa-solid fa-arrow-left"></i> Back to ads</button>'
-    +'<div class="ad-detail"><div class="ad-detail-media">'+(img?'<img src="'+esc(img)+'" alt="">':'<div class="creative-placeholder">NO IMAGE</div>')+'<span class="provider">'+(asset.media_type==="video"?"Video":"Image")+'</span></div>'
+    +'<div class="ad-detail"><div class="ad-detail-media">'+(img?'<img src="'+esc(img)+'" alt="" referrerpolicy="no-referrer">':'<div class="creative-placeholder">NO IMAGE</div>')+'<span class="provider">'+(asset.media_type==="video"?"Video":"Image")+'</span></div>'
     +'<div><p class="kicker">'+esc((ad.provider||"").toUpperCase())+' · '+(ageDays?ageDays+" days old":"Age unavailable")+'</p><h2>'+esc(ad.ad_name)+'</h2>'
     +'<p class="muted">'+esc(ad.campaign_name||"No campaign")+' · '+esc(asset.adset_name||ad.adset_name||"No ad set")+'</p>'
     +(asset.headline?'<h3 class="ad-headline">'+esc(asset.headline)+'</h3>':'')
@@ -736,7 +736,7 @@ function renderAds(){
   $("ads-ledger").classList.remove("hidden");
   $("ads-body").innerHTML=arr.map(a=>{
     const r=adRates(a),asset=assetFor(a)||{},img=asset.thumbnail_url||asset.media_url||"";
-    const thumb=img?'<img class="ad-thumb" src="'+esc(img)+'" alt="">':'<span class="ad-thumb empty-thumb"></span>';
+    const thumb=img?'<img class="ad-thumb" src="'+esc(img)+'" alt="" referrerpolicy="no-referrer">':'<span class="ad-thumb empty-thumb"></span>';
     return '<tr class="ad-row" data-ad-key="'+esc(a.key)+'"><td><div class="ad-cell">'+thumb+'<div><b>'+esc(a.ad_name)+'</b><small>'+esc(asset.headline||asset.adset_name||a.adset_name||a.provider)+'</small></div></div></td><td>'+esc(a.campaign_name)+'</td><td>'+money(a.spend,c)+'</td><td>'+Math.round(a.impressions).toLocaleString()+'</td><td>'+Math.round(a.clicks).toLocaleString()+'</td><td>'+pct(r.ctr)+'</td><td>'+money(r.cpc,c)+'</td><td>'+money(r.cpm,c)+'</td><td>'+(a.purchases?money(r.cpa,c):"—")+'</td></tr>';
   }).join("")||'<tr><td colspan="9" class="empty">No matching ads.</td></tr>';
   $("ads-body").querySelectorAll(".ad-row").forEach(row=>row.onclick=()=>{state.openAd=row.dataset.adKey;renderAds()});
@@ -902,18 +902,28 @@ async function loadFeeSettings(){
   $("fee-flat").value=data.custom_processor_flat??0.30;
   $("fee-use").checked=!!data.use_custom_processor_fees;
 }
-async function saveFees(recalculate){
+let feeBusy=false;
+async function saveFees(mode){
+  if(feeBusy)return;
   if(!state.store)return toast("No store selected","bad");
-  const percent=Number($("fee-percent").value||0), flat=Number($("fee-flat").value||0), use=!!$("fee-use").checked;
-  if(percent<0||flat<0)return toast("Fees cannot be negative","bad");
-  const {error}=await sb.from("stores").update({custom_processor_percent:percent,custom_processor_flat:flat,use_custom_processor_fees:use,updated_at:new Date().toISOString()}).eq("id",state.store.id);
-  if(error)return toast(error.message,"bad");
-  if(use&&recalculate){
-    const {data,error:rpc}=await sb.rpc("recalculate_processor_fees",{p_store_id:state.store.id});
-    if(rpc)return toast(rpc.message,"bad");
-    toast("Custom fees saved and applied to "+(data||0)+" orders");
-  }else toast(use?"Custom fees saved":"Custom fees turned off for future orders");
-  await loadAll();
+  const percent=Number($("fee-percent").value||0), flat=Number($("fee-flat").value||0);
+  if(!Number.isFinite(percent)||!Number.isFinite(flat)||percent<0||flat<0)return toast("Enter a percent and flat fee of zero or more","bad");
+  const use=mode!=="off";
+  $("fee-use").checked=use;
+  feeBusy=true;
+  const saveBtn=$("save-fees"),old=saveBtn?saveBtn.textContent:"";
+  if(saveBtn){saveBtn.disabled=true;saveBtn.textContent=use?"Applying…":"Turning off…"}
+  try{
+    const {error}=await sb.from("stores").update({custom_processor_percent:percent,custom_processor_flat:flat,use_custom_processor_fees:use,updated_at:new Date().toISOString()}).eq("id",state.store.id);
+    if(error)throw error;
+    if(use){
+      const {data,error:rpc}=await sb.rpc("recalculate_processor_fees",{p_store_id:state.store.id});
+      if(rpc)throw rpc;
+      toast(percent+"% + "+money(flat)+" applied to "+(data||0)+" orders");
+    }else toast("Custom fees are off. New orders use Shopify's fee.");
+    await loadAll();
+  }catch(err){toast(err.message||String(err),"bad")}
+  finally{feeBusy=false;if(saveBtn){saveBtn.disabled=false;saveBtn.textContent=old||"Save and apply"}}
 }
 
 function renderSettings(){
@@ -1110,11 +1120,9 @@ if($("tiktok-oauth-form"))$("tiktok-oauth-form").onsubmit=async e=>{
 };
 if($("tiktok-form"))$("tiktok-form").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{const j=await invoke("saveTikTok",Object.fromEntries(f));toast(j.message);await loadAll()}catch(err){toast(err.message,"bad")}};
 $("sync-shopify").onclick=()=>sync("syncShopify",$("sync-shopify"));
-if($("save-fees"))$("save-fees").onclick=()=>saveFees(!!$("fee-use").checked);
-if($("recalc-fees"))$("recalc-fees").onclick=async()=>{
-  if(!$("fee-use").checked)return toast("Turn on custom fees before recalculating","bad");
-  await saveFees(true);
-};
+if($("save-fees"))$("save-fees").onclick=()=>saveFees("apply");
+if($("recalc-fees"))$("recalc-fees").onclick=()=>saveFees("apply");
+if($("fee-off"))$("fee-off").onclick=()=>saveFees("off");
 if($("sync-google"))$("sync-google").onclick=()=>sync("syncGoogle",$("sync-google"));
 if($("sync-tiktok"))$("sync-tiktok").onclick=()=>sync("syncTikTok",$("sync-tiktok"));
 $("install-tracker").onclick=async()=>{
