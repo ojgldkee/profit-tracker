@@ -406,7 +406,7 @@ function renderCreatives(currency){
     metric("CPA",money(orders?spend/orders:0,currency),"Spend ÷ attributed orders")
   ].join("");
   $("creative-grid").innerHTML=arr.length?arr.map(x=>{
-    const thumb=x.thumbnail_url||x.media_url||"";
+    const thumb=creativeSrc(x.ad_id,x.thumbnail_url||x.media_url||"");
     const media=thumb?'<img src="'+esc(thumb)+'" loading="lazy" referrerpolicy="no-referrer" alt="">':'<div class="creative-placeholder">'+esc((x.media_type||x.format||"AD").toUpperCase())+'</div>';
     const strength=x.data_strength||"early";
     const days=Math.max(1,Math.min(state.range,Math.ceil((Date.now()-new Date(x.first_seen_at||Date.now()).getTime())/86400000)+1));
@@ -700,6 +700,10 @@ function spendByAccount(rows){
   });
   return [...map.values()].filter(x=>x.spend>0).sort((a,b)=>b.spend-a.spend);
 }
+function creativeSrc(adId,url){
+  if(adId&&state.store?.id)return "https://mujnjfllyklnuydoiotj.supabase.co/functions/v1/creative-image?store_id="+encodeURIComponent(state.store.id)+"&ad_id="+encodeURIComponent(adId);
+  return url||"";
+}
 function accountLabel(list){
   if(!list.length)return "No ad account in this range";
   return list.map(a=>a.name||a.provider).join(" + ");
@@ -719,7 +723,11 @@ function renderProfit(s,c){
     metric("Margin",ready?pct(s.margin):"—",ready?profitLabel+" · "+names:""),
     metric("Ad accounts",String(included.length),included.length?"Included in this margin":"No spend in this range")
   ].join("");
-  const accountRows=included.map(a=>'<div class="account-profit-row"><div><b>'+esc(a.provider.toUpperCase())+'</b><span>'+esc(a.name)+'</span><small>'+esc(a.account_id)+'</small></div><strong>'+money(a.spend,c)+'</strong></div>').join("");
+  const accountRows=included.map(a=>{
+    const tiktok=(state.integrations||[]).find(x=>x.provider==="tiktok");
+    const note=a.provider==="tiktok"&&!tiktok?.last_sync_at?"Old import. No TikTok token is connected, so this is not live.":"";
+    return '<div class="account-profit-row"><div><b>'+esc(a.provider.toUpperCase())+'</b><span>'+esc(a.name)+'</span><small>'+esc(a.account_id)+(note?" · "+esc(note):"")+'</small></div><strong>'+money(a.spend,c)+'</strong></div>';
+  }).join("");
   const excludedNote=excluded.length?'<p class="muted">Not in this margin: '+excluded.map(a=>esc(a.name)+" ("+money(a.spend,c)+")").join(", ")+'. Those accounts are not connected to this store.</p>':'';
   if($("profit-accounts")){
     $("profit-accounts").innerHTML=included.length?('<div class="account-profit"><div><p class="kicker">AD ACCOUNTS IN THIS MARGIN</p><h2>'+esc(names)+'</h2>'+excludedNote+'</div><div class="account-profit-list">'+accountRows+'</div></div>'):'';
@@ -736,7 +744,7 @@ function adRates(a){
 function renderAdDetail(ad,c){
   const asset=assetFor(ad)||{};
   const rates=adRates(ad);
-  const img=asset.thumbnail_url||asset.media_url||"";
+  const img=creativeSrc(ad.ad_id,asset.thumbnail_url||asset.media_url||"");
   const ages=(asset.metadata&&asset.metadata.age)||[];
   const maxAge=Math.max(1,...ages.map(x=>n(x.spend)));
   const started=asset.first_seen_at?new Date(asset.first_seen_at):null;
@@ -752,7 +760,8 @@ function renderAdDetail(ad,c){
     +'<div><p class="kicker">'+esc((ad.provider||"").toUpperCase())+' · '+(ageDays?ageDays+" days old":"Age unavailable")+'</p><h2>'+esc(ad.ad_name)+'</h2>'
     +'<p class="muted">'+esc(ad.campaign_name||"No campaign")+' · '+esc(asset.adset_name||ad.adset_name||"No ad set")+'</p>'
     +(asset.headline?'<h3 class="ad-headline">'+esc(asset.headline)+'</h3>':'')
-    +(asset.primary_text?'<p class="ad-copy">'+esc(asset.primary_text)+'</p>':'<p class="muted">No primary text returned for this ad.</p>')
+    +(asset.primary_text?'<p class="ad-copy">'+esc(asset.primary_text)+'</p>':'')
+    +(asset.media_type==="video"?'<p class="muted">This is the creative image. Meta did not allow the video file on this token, so it cannot play here.</p>':'')
     +'<div class="mini-grid ad-rate-grid"><div class="mini-stat"><span>Spend</span><b>'+money(ad.spend,c)+'</b></div><div class="mini-stat"><span>CPC</span><b>'+money(rates.cpc,c)+'</b></div><div class="mini-stat"><span>CPM</span><b>'+money(rates.cpm,c)+'</b></div><div class="mini-stat"><span>CPA</span><b>'+(ad.purchases?money(rates.cpa,c):"—")+'</b></div><div class="mini-stat"><span>CTR</span><b>'+pct(rates.ctr)+'</b></div><div class="mini-stat"><span>ROAS</span><b>'+rates.roas.toFixed(2)+'×</b></div></div>'
     +'<h3>Age</h3>'+ageRows+'</div></div>';
   $("ad-detail").querySelector(".ad-back").onclick=()=>{state.openAd=null;renderAds()};
@@ -772,7 +781,7 @@ function renderAds(){
   $("ad-detail").classList.add("hidden");
   $("ads-ledger").classList.remove("hidden");
   $("ads-body").innerHTML=arr.map(a=>{
-    const r=adRates(a),asset=assetFor(a)||{},img=asset.thumbnail_url||asset.media_url||"";
+    const r=adRates(a),asset=assetFor(a)||{},img=creativeSrc(a.ad_id,asset.thumbnail_url||asset.media_url||"");
     const thumb=img?'<img class="ad-thumb" src="'+esc(img)+'" alt="" referrerpolicy="no-referrer">':'<span class="ad-thumb empty-thumb"></span>';
     return '<tr class="ad-row" data-ad-key="'+esc(a.key)+'"><td><div class="ad-cell">'+thumb+'<div><b>'+esc(a.ad_name)+'</b><small>'+esc(asset.headline||asset.adset_name||a.adset_name||a.provider)+'</small></div></div></td><td>'+esc(a.campaign_name)+'</td><td>'+money(a.spend,c)+'</td><td>'+Math.round(a.impressions).toLocaleString()+'</td><td>'+Math.round(a.clicks).toLocaleString()+'</td><td>'+pct(r.ctr)+'</td><td>'+money(r.cpc,c)+'</td><td>'+money(r.cpm,c)+'</td><td>'+(a.purchases?money(r.cpa,c):"—")+'</td></tr>';
   }).join("")||'<tr><td colspan="9" class="empty">No matching ads.</td></tr>';
