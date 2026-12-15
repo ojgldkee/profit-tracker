@@ -14,7 +14,19 @@ const sum=(arr,key)=>arr.reduce((s,x)=>s+n(x[key]),0);
 const esc=s=>String(s??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]));
 const localISO=(d=new Date())=>{const y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,"0"),day=String(d.getDate()).padStart(2,"0");return y+"-"+m+"-"+day};
 const addLocalDays=(days,from=new Date())=>{const d=new Date(from);d.setDate(d.getDate()+days);return localISO(d)};
-const isoStart=days=>addLocalDays(-(days-1));
+const storeZone=()=>state.store?.timezone||"America/Los_Angeles";
+const storeToday=()=>new Intl.DateTimeFormat("en-CA",{timeZone:storeZone(),year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+const shiftDate=(dateStr,days)=>{const [y,m,d]=dateStr.split("-").map(Number);return new Date(Date.UTC(y,m-1,d+days)).toISOString().slice(0,10)};
+const isoStart=days=>shiftDate(storeToday(),-(days-1));
+const zonedMidnight=dateStr=>{
+  const tz=storeZone();
+  const utc=new Date(dateStr+"T00:00:00Z");
+  const fmt=new Intl.DateTimeFormat("en-US",{timeZone:tz,hourCycle:"h23",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"});
+  const read=d=>{const p=Object.fromEntries(fmt.formatToParts(d).map(x=>[x.type,x.value]));return Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute,+p.second)};
+  const target=Date.UTC(+dateStr.slice(0,4),+dateStr.slice(5,7)-1,+dateStr.slice(8,10));
+  return new Date(utc.getTime()-(read(utc)-target)).toISOString();
+};
+const zoneLabel=()=>storeZone()==="America/Los_Angeles"?"Pacific time":storeZone().replace(/_/g," ");
 const toast=(msg,type="good")=>{const box=$("toast");box.querySelectorAll(".toast").forEach(x=>x.remove());const d=document.createElement("div");d.className="toast "+type;d.textContent=msg;box.appendChild(d);setTimeout(()=>d.remove(),4200)};
 
 async function invoke(action,payload={}){
@@ -159,7 +171,7 @@ async function loadData(){
   const [dailyAll,ads,orders,products,catalog,expenses,creatives,creativeDaily,customerDaily,customerSummary,subscriptions,subscriptionSummary,subscriptionStatuses,cohortMonthly,cohortWeekly,anomalyAlerts,attributionSummary,attributionDaily,freshness,assets]=await Promise.all([
     sb.from("daily_profit").select("*").eq("store_id",storeId).gte("day",extendedStart).order("day"),
     sb.from("ad_daily").select("*").eq("store_id",storeId).gte("day",currentStart).order("spend",{ascending:false}),
-    sb.from("order_profitability").select("*").eq("store_id",storeId).gte("created_at",currentStart+"T00:00:00Z").order("created_at",{ascending:false}).limit(500),
+    sb.from("order_profitability").select("*").eq("store_id",storeId).gte("created_at",zonedMidnight(currentStart)).order("created_at",{ascending:false}).limit(500),
     sb.from("product_profitability").select("*").eq("store_id",storeId).order("gross_contribution",{ascending:false}).limit(200),
     sb.from("products").select("id,title,supplier_cost,website_price").eq("store_id",storeId),
     sb.from("expenses").select("*").eq("store_id",storeId).gte("day",currentStart).order("day",{ascending:false}),
@@ -222,6 +234,11 @@ function metric(label,value,sub="",tone=""){return '<button type="button" class=
 
 function render(){
   const s=summary(),currency=state.store?.currency||"USD";
+  if($("range-note")){
+    const start=isoStart(state.range), end=storeToday();
+    const fmt=d=>new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",timeZone:"UTC"}).format(new Date(d+"T12:00:00Z"));
+    $("range-note").textContent=(state.range===1?"Today":"Last "+state.range+" days")+" · "+(start===end?fmt(end):fmt(start)+"–"+fmt(end))+" · "+zoneLabel();
+  }
   $("hero-profit").textContent=money(s.profit,currency);
   $("hero-margin").textContent=pct(s.margin)+" margin";
   $("hero-profit-order").textContent=money(s.profitOrder,currency)+" / order";
@@ -716,7 +733,7 @@ function renderProfit(s,c){
   const missingSupplier=missingSupplierTitles().length;
   const profitLabel=missingSupplier?"Before supplier":"After known costs";
   $("profit-metrics").innerHTML=[
-    metric("Collected revenue",ready?money(s.collected,c):"—","Sales + shipping − refunds"),
+    metric("Order revenue",ready?money(s.collected,c):"—","Shopify order totals · "+zoneLabel()),
     metric("Pre-ad contribution",ready?money(s.preAd,c):"—",missingSupplier?"Supplier cost still missing":"After product and fee costs"),
     metric("Ad spend",money(s.adSpend,c),names),
     metric("Profit",ready?money(s.profit,c):"—",ready?profitLabel:"Requires Shopify orders",ready?(s.profit>=0?"good":"bad"):""),
@@ -733,6 +750,7 @@ function renderProfit(s,c){
     $("profit-accounts").innerHTML=included.length?('<div class="account-profit"><div><p class="kicker">AD ACCOUNTS IN THIS MARGIN</p><h2>'+esc(names)+'</h2>'+excludedNote+'</div><div class="account-profit-list">'+accountRows+'</div></div>'):'';
   }
   const rows=[["Gross sales",s.gross,"plus"],["Shipping",s.shipping,"plus"],["Discounts",-s.discounts,"minus"],["Refunds",-s.refunds,"minus"],[missingSupplier?"Supplier cost not entered":"Supplier cost",-s.cogs,"minus"],["Fulfillment",-s.fulfillment,"minus"],["Payment fees",-s.fees,"minus"],["Variable costs",-s.variable,"minus"],["Ad spend",-s.adSpend,"minus"],["Operating expenses",-s.expenses,"minus"],[missingSupplier?"Profit before supplier":"Contribution profit",s.profit,"total"]];
+  if($("profit-window"))$("profit-window").textContent="Order revenue is the Shopify order total, including shipping, for "+($("range-note")?.textContent||zoneLabel())+". It is not a list price.";
   const max=Math.max(1,s.collected,s.gross);
   $("waterfall").innerHTML=!ready?'<div class="empty">Advertising spend has imported. Connect and sync Shopify before viewing a profit waterfall.</div>':rows.map(r=>'<div class="water-row '+r[2]+'"><span>'+esc(r[0])+'</span><div class="water-track"><i style="width:'+Math.min(100,Math.abs(r[1])/max*100)+'%"></i></div><b>'+(r[1]<0?"−":"")+money(Math.abs(r[1]),c)+'</b></div>').join("");
 }

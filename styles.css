@@ -267,3 +267,25 @@ input::placeholder{color:#7d8b9c;-webkit-text-fill-color:#7d8b9c}
 .account-profit-row small{color:#8090a3}
 .account-profit-row strong{font-variant-numeric:tabular-nums}
 @media(max-width:800px){.account-profit{grid-template-columns:1fr}}
+
+.range-note{color:#c5d0dc;font-size:13px;white-space:nowrap}
+.metric{padding:16px 16px 14px}
+.metric span{font-size:11px;letter-spacing:.08em}
+.metric b{font-size:28px;letter-spacing:-.03em}
+.metric small{font-size:13px;line-height:1.35;color:#b7c2d0}
+.account-profit h2{font-size:22px}
+.account-profit-row span{font-size:16px}
+.account-profit-row strong{font-size:18px}
+.water-row{font-size:15px;padding:9px 0}
+.water-row span,.water-row b{font-size:15px}
+.card h2{font-size:22px}
+.ad-detail{align-items:start}
+.ad-detail-media{align-self:start}
+.ad-detail-media img{width:100%;height:auto;aspect-ratio:1/1;object-fit:contain;background:#fff}
+.ad-detail h2{font-size:26px;line-height:1.2}
+.ad-headline{font-size:20px}
+.ad-copy{font-size:16px;line-height:1.5}
+.ad-rate-grid .mini-stat b{font-size:18px}
+.age-row{font-size:14px}
+.age-row small{font-size:12px}
+#profit-window{margin:6px 0 0;font-size:14px;max-width:720px}
