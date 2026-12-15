@@ -335,12 +335,35 @@
 
         <article class="card integration-card">
           <div class="integration-top"><div class="platform-icon tiktok brand-logo"><i class="fa-brands fa-tiktok"></i></div><div><p class="kicker">ADS</p><h2>TikTok Ads</h2><p>Native TikTok API for Business reporting connection.</p></div><span id="tiktok-status" class="status-badge">Not connected</span></div>
+          <div class="help-box">
+            <b>Automatically authorize TikTok Ads</b>
+            <p>After TikTok approves your developer app, copy its App ID, App Secret and Advertiser authorization URL from the TikTok Business Developers portal. The App Secret is sent only to the Supabase backend, never added to GitHub.</p>
+            <p>Registered redirect: <code>https://mujnjfllyklnuydoiotj.supabase.co/functions/v1/tiktok-oauth</code></p>
+          </div>
+          <form id="tiktok-oauth-form" class="form-grid">
+            <label>Developer App ID
+              <input name="app_id" autocomplete="off" placeholder="App ID shown in TikTok Developer Portal" required>
+            </label>
+            <label>Developer App Secret
+              <input name="app_secret" type="password" autocomplete="new-password" placeholder="App Secret (private)" required>
+            </label>
+            <label class="span2">Advertiser authorization URL
+              <input name="advertiser_auth_url" type="url" placeholder="https://business-api.tiktok.com/..." required>
+            </label>
+            <label class="span2">Advertiser ID
+              <input name="advertiser_id" value="7714123179607326740" required>
+            </label>
+            <button class="primary large" type="submit">Authorize TikTok automatically</button>
+          </form>
+          <details class="advanced">
+            <summary>Already have an authorized Marketing API access token? Connect manually</summary>
           <form id="tiktok-form" class="form-grid">
             <label class="span2">TikTok access token<input name="access_token" type="password" placeholder="TikTok advertiser access token" required></label>
             <label class="span2">Advertiser ID<input name="advertiser_id" placeholder="TikTok advertiser ID" required></label>
             <button class="primary large" type="submit">Connect TikTok Ads</button>
             <button id="sync-tiktok" class="secondary large" type="button">Sync TikTok now</button>
           </form>
+          </details>
         </article>
       </div>
 
