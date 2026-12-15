@@ -30,12 +30,14 @@ const isNetworkFailure=err=>err?.name==="AuthRetryableFetchError"||
   /networkerror|failed to fetch|load failed|network request failed/i.test(String(err?.message||""));
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function authWithNetworkRetry(operation){
-  try{return await operation()}
-  catch(err){
+  try{
+    const result=await operation();
+    if(!isNetworkFailure(result?.error))return result;
+  }catch(err){
     if(!isNetworkFailure(err))throw err;
-    await delay(900);
-    return await operation();
   }
+  await delay(900);
+  return await operation();
 }
 function authErrorMessage(err){
   if(isNetworkFailure(err))return "Couldn't reach the sign-in service. Check your connection and try again. If this keeps happening, check the Supabase project status.";
