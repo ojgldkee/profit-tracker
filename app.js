@@ -25,11 +25,34 @@ async function invoke(action,payload={}){
   return j;
 }
 
+// Only retry transport failures. Never retry invalid credentials or other Auth errors.
+const isNetworkFailure=err=>err?.name==="AuthRetryableFetchError"||
+  /networkerror|failed to fetch|load failed|network request failed/i.test(String(err?.message||""));
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function authWithNetworkRetry(operation){
+  try{return await operation()}
+  catch(err){
+    if(!isNetworkFailure(err))throw err;
+    await delay(900);
+    return await operation();
+  }
+}
+function authErrorMessage(err){
+  if(isNetworkFailure(err))return "Couldn't reach the sign-in service. Check your connection and try again. If this keeps happening, check the Supabase project status.";
+  return err?.message||String(err);
+}
 async function boot(){
-  const {data:{session}}=await sb.auth.getSession();
-  state.session=session;
-  showAuth(!session);
-  if(session) await loadAll();
+  try{
+    const {data,error}=await authWithNetworkRetry(()=>sb.auth.getSession());
+    if(error)throw error;
+    state.session=data?.session||null;
+    showAuth(!state.session);
+    if(state.session)await loadAll();
+  }catch(err){
+    state.session=null;
+    showAuth(true);
+    $("auth-msg").textContent=authErrorMessage(err);
+  }
 }
 function showAuth(show){
   $("auth-screen").classList.toggle("hidden",!show);
@@ -46,18 +69,24 @@ document.querySelectorAll(".auth-tab").forEach(b=>b.onclick=()=>{
 
 $("auth-form").onsubmit=async e=>{
   e.preventDefault();
+  const form=$("auth-form"),button=form.querySelector("button");
+  if(button.disabled)return;
   const email=$("auth-email").value.trim(),password=$("auth-password").value,store_name=$("auth-store").value.trim();
-  $("auth-msg").textContent="Working…";
+  button.disabled=true;
+  $("auth-msg").textContent="Connecting securely…";
   try{
     if(state.authMode==="signup"){
-      const {data,error}=await sb.auth.signUp({email,password,options:{data:{store_name}}});if(error)throw error;
+      const {data,error}=await authWithNetworkRetry(()=>sb.auth.signUp({email,password,options:{data:{store_name}}}));if(error)throw error;
       if(!data.session){$("auth-msg").textContent="Account created. Check your email to verify, then sign in.";return}
       state.session=data.session;
     }else{
-      const {data,error}=await sb.auth.signInWithPassword({email,password});if(error)throw error;state.session=data.session;
+      const {data,error}=await authWithNetworkRetry(()=>sb.auth.signInWithPassword({email,password}));if(error)throw error;
+      if(!data.session)throw new Error("Sign-in did not return a session. Please try again.");
+      state.session=data.session;
     }
     showAuth(false);await loadAll();
-  }catch(err){$("auth-msg").textContent=err.message||String(err)}
+  }catch(err){$("auth-msg").textContent=authErrorMessage(err)}
+  finally{button.disabled=false}
 };
 
 $("signout-btn").onclick=async()=>{await sb.auth.signOut();state.session=null;showAuth(true)};
