@@ -826,9 +826,14 @@ Deno.serve(async (req) => {
         all = all.concat(mj.data||[]);
         next = mj.paging?.next || "";
       }
-      const actionVal=(arr:any[],type:string)=>num((arr||[]).find((x:any)=>x.action_type===type)?.value);
+      // Meta reports overlapping purchase action categories. Pick ONE priority value;
+      // summing purchase, omni_purchase and pixel_purchase would triple-count orders.
+      const purchaseMetric=(items:any[])=>
+        ["purchase","omni_purchase","offsite_conversion.fb_pixel_purchase","onsite_web_purchase"]
+          .map(type=>(items||[]).find((x:any)=>x.action_type===type))
+          .find(Boolean);
       const rows = all.map((x:any)=> {
-        const spend=num(x.spend), purchases=actionVal(x.actions,"purchase"), pv=actionVal(x.action_values,"purchase");
+        const spend=num(x.spend),purchases=num(purchaseMetric(x.actions)?.value),pv=num(purchaseMetric(x.action_values)?.value);
         return {
           store_id:store.id,provider:"meta",account_id:account,account_name:cred.metadata?.account_name||"",
           day:x.date_start,campaign_id:x.campaign_id||"",campaign_name:x.campaign_name||"",
@@ -843,8 +848,15 @@ Deno.serve(async (req) => {
       }
       await admin.from("stores").update({last_ads_sync_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",store.id);
       await admin.from("integration_credentials").update({last_sync_at:new Date().toISOString(),last_error:null}).eq("id",cred.id);
-      if (runId) await admin.from("sync_runs").update({status:"success",finished_at:new Date().toISOString(),rows_written:rows.length,message:"Meta sync complete"}).eq("id",runId);
-      return json({ok:true,message:"Synced "+rows.length+" Meta ad-day rows.",rows:rows.length});
+      const latestDay=rows.reduce((max:string,row:any)=>row.day>max?row.day:max,"");
+      const recentCutoff=new Date(Date.now()-7*86400000).toISOString().slice(0,10);
+      const stale=rows.length===0 || latestDay<recentCutoff;
+      const notice=stale
+        ?" The latest ad activity returned for this account is "+(latestDay||"unavailable")+". Check that you selected your current advertiser account."
+        :" Latest activity: "+latestDay+".";
+      const message="Synced "+rows.length+" Meta ad-day rows for "+account+"."+notice;
+      if (runId) await admin.from("sync_runs").update({status:"success",finished_at:new Date().toISOString(),rows_written:rows.length,message,details:{account_id:account,latest_ad_day:latestDay,stale}}).eq("id",runId);
+      return json({ok:true,message,rows:rows.length,account_id:account,latest_ad_day:latestDay,stale});
     } catch (e:any) {
       if (runId) await admin.from("sync_runs").update({status:"error",finished_at:new Date().toISOString(),message:String(e?.message||e)}).eq("id",runId);
       return json({error:String(e?.message||e)},500);
