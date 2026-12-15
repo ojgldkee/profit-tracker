@@ -319,6 +319,17 @@
             <button class="primary large" type="submit">Connect Meta</button>
             <button id="sync-meta" class="secondary large" type="button">Sync Meta now</button>
           </form>
+          <div class="help-box">
+            <b>Connected but not showing your active ads?</b>
+            <p>Find every ad account that your Meta API token can access. Choose the account where your current campaigns run, then sync again. This doesn't change your campaigns.</p>
+            <button id="meta-accounts-refresh" class="secondary" type="button">Find my Meta ad accounts</button>
+            <div id="meta-account-picker" class="hidden" style="margin-top:12px">
+              <label for="meta-account-options">Use this advertising account</label>
+              <select id="meta-account-options" style="width:100%;margin:8px 0"></select>
+              <button id="meta-account-select" class="secondary" type="button">Use selected account and sync</button>
+              <p id="meta-account-message" class="muted" aria-live="polite"></p>
+            </div>
+          </div>
         </article>
 
         <article class="card integration-card">
