@@ -40,6 +40,10 @@ export async function POST(){
   if(!r.ok||body.errors)return NextResponse.json({error:"Shopify sync failed.",detail:body.errors||body},{status:502});
   const orders=body.data?.orders?.nodes||[];
   let synced=0;
+  const useCustom = !!store.use_custom_processor_fees;
+  const customPct = n(store.custom_processor_percent) / 100;
+  const customFlat = n(store.custom_processor_flat);
+
   for(const o of orders){
     let cogs=0;
     const items=o.lineItems?.nodes||[];
@@ -51,21 +55,42 @@ export async function POST(){
         if(p.data&&li.variant?.id)await db.from("variants").upsert({store_id:store.id,product_id:p.data.id,shopify_variant_id:li.variant.id,title:li.variant.title||"",sku:li.sku||null,unit_cost:unitCost,updated_at:new Date().toISOString()},{onConflict:"store_id,shopify_variant_id"});
       }
     }
-    const paymentFees=(o.transactions||[]).flatMap((t:any)=>t.fees||[]).reduce((s:number,f:any)=>s+n(f.amount?.amount),0);
+    let paymentFees=(o.transactions||[]).flatMap((t:any)=>t.fees||[]).reduce((s:number,f:any)=>s+n(f.amount?.amount),0);
+    let feeSource = "shopify";
     const gross=amt(o.currentSubtotalPriceSet)+amt(o.currentTotalDiscountsSet);
     const discounts=amt(o.currentTotalDiscountsSet), refunds=amt(o.totalRefundedSet), shipping=amt(o.currentShippingPriceSet), taxes=amt(o.currentTotalTaxSet);
     const net=Math.max(0,gross-discounts-refunds+shipping);
+
+    if (useCustom && (customPct > 0 || customFlat > 0)) {
+      paymentFees = (net * customPct) + customFlat;
+      feeSource = "custom";
+    }
+
     const rule=(await db.from("cost_rules").select("*").eq("store_id",store.id).eq("kind","fulfillment_per_order").eq("active",true).order("priority",{ascending:false}).limit(1).maybeSingle()).data;
     const fulfillment=n(rule?.value);
     const preAd=net-cogs-fulfillment-paymentFees;
-    const up=await db.from("orders").upsert({store_id:store.id,shopify_order_id:o.id,order_name:o.name,created_at:o.createdAt,currency:o.currencyCode,gross_sales:gross,discounts,refunds,shipping_revenue:shipping,taxes,net_revenue:net,cogs,fulfillment_cost:fulfillment,payment_fees:paymentFees,pre_ad_contribution:preAd,financial_status:o.displayFinancialStatus,payment_gateways:o.paymentGatewayNames||[],raw:o,updated_at:new Date().toISOString()},{onConflict:"store_id,shopify_order_id"}).select("id").single();
+    const up=await db.from("orders").upsert({
+      store_id:store.id,shopify_order_id:o.id,order_name:o.name,created_at:o.createdAt,currency:o.currencyCode,
+      gross_sales:gross,discounts,refunds,shipping_revenue:shipping,taxes,net_revenue:net,cogs,
+      fulfillment_cost:fulfillment,payment_fees:paymentFees,pre_ad_contribution:preAd,
+      financial_status:o.displayFinancialStatus,payment_gateways:o.paymentGatewayNames||[],
+      payment_fee_source:feeSource,payment_fee_estimated:feeSource==="custom",
+      raw:o,updated_at:new Date().toISOString()
+    },{onConflict:"store_id,shopify_order_id"}).select("id").single();
     if(up.data){
       await db.from("order_items").delete().eq("order_id",up.data.id);
-      const rows=items.map((li:any)=>({order_id:up.data.id,shopify_line_item_id:li.id,shopify_variant_id:li.variant?.id||null,product_title:li.variant?.product?.title||li.name,variant_title:li.variant?.title||null,sku:li.sku||null,quantity:n(li.currentQuantity||li.quantity),gross_sales:n(li.originalUnitPriceSet?.shopMoney?.amount)*n(li.currentQuantity||li.quantity),discounts:n(li.totalDiscountSet?.shopMoney?.amount),cogs:n(li.variant?.inventoryItem?.unitCost?.amount)*n(li.currentQuantity||li.quantity)}));
+      const rows=items.map((li:any)=>({
+        order_id:up.data.id,shopify_line_item_id:li.id,shopify_variant_id:li.variant?.id||null,
+        product_title:li.variant?.product?.title||li.name,variant_title:li.variant?.title||null,
+        sku:li.sku||null,quantity:n(li.currentQuantity||li.quantity),
+        gross_sales:n(li.originalUnitPriceSet?.shopMoney?.amount)*n(li.currentQuantity||li.quantity),
+        discounts:n(li.totalDiscountSet?.shopMoney?.amount),
+        cogs:n(li.variant?.inventoryItem?.unitCost?.amount)*n(li.currentQuantity||li.quantity)
+      }));
       if(rows.length)await db.from("order_items").insert(rows);
     }
     synced++;
   }
   await db.from("stores").update({last_shopify_sync_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",store.id);
-  return NextResponse.json({ok:true,message:`Synced ${synced} Shopify orders.`,orders:synced});
+  return NextResponse.json({ok:true,message:`Synced ${synced} Shopify orders.`,orders:synced,customFees:useCustom});
 }
