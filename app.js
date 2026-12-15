@@ -188,6 +188,9 @@ async function loadData(){
   state.attributionDaily=attributionDaily.data||[];
   state.freshness=freshness.data||null;
 }
+function shopifyLedgerReady(){
+  return state.integrations.some(x=>x.provider==="shopify"&&x.status==="connected"&&!!x.last_sync_at);
+}
 function summary(rows=state.daily){
   const d=rows;
   const gross=sum(d,"gross_sales"),net=sum(d,"net_revenue"),orders=sum(d,"orders"),adSpend=sum(d,"ad_spend"),cogs=sum(d,"cogs"),fulfillment=sum(d,"fulfillment_cost"),fees=sum(d,"payment_fees"),variable=sum(d,"variable_costs"),refunds=sum(d,"refunds"),expenses=sum(d,"expenses"),preAd=sum(d,"pre_ad_contribution"),profit=sum(d,"contribution_profit"),reported=sum(d,"platform_purchase_value");
@@ -201,9 +204,7 @@ function render(){
   $("hero-profit").textContent=money(s.profit,currency);
   $("hero-margin").textContent=pct(s.margin)+" margin";
   $("hero-profit-order").textContent=money(s.profitOrder,currency)+" / order";
-  const hasShopifyOrders=state.daily.some(x=>n(x.orders)>0);
-  const shopifyReady=state.integrations.some(x=>x.provider==="shopify" && x.status==="connected" && x.last_sync_at);
-  const profitReady=hasShopifyOrders || shopifyReady;
+  const profitReady=shopifyLedgerReady();
   const health=!profitReady?"Incomplete":s.margin>=.25?"Strong":s.margin>=.1?"Watch":s.profit>=0?"Thin":"Losing";
   $("profit-health").textContent=health;$("profit-health").className=profitReady&&s.profit<0?"negative":"";
   $("hero-profit").textContent=profitReady?money(s.profit,currency):"—";
@@ -330,8 +331,12 @@ function creativeRangeAgg(){
     else if(x.orders===0&&baseline>0&&x.spend>=baseline*2) x.recommendation="kill";
     else if(x.orders>=3&&x.break_even_cpa>0&&x.cpa>x.break_even_cpa*1.25&&x.spend>=Math.max(baseline*2,x.break_even_cpa*2)) x.recommendation="kill";
     else x.recommendation="watch";
+    if(!shopifyLedgerReady()){
+      x.recommendation="watch";
+      x.profit=null;
+    }
     x.data_strength=x.orders>=5&&x.spend>=Math.max(baseline*3,1)?"meaningful":(x.orders>=2||x.spend>=Math.max(baseline*1.5,1)?"developing":"early");
-    x.decision_reason=x.data_strength==="early"?"Not enough statistically useful spend/order evidence for a stronger decision yet.":
+    x.decision_reason=!shopifyLedgerReady()?"Connect Shopify to verify creative profit, order attribution and break-even economics.":x.data_strength==="early"?"Not enough statistically useful spend/order evidence for a stronger decision yet.":
       (x.recommendation==="scale"?"5+ orders, CPA at least 20% below break-even, positive profit and adequate attribution confidence.":
       x.recommendation==="hold"?"3+ orders with CPA at or below break-even and positive contribution profit.":
       x.recommendation==="kill"?(x.orders===0?"No attributed orders after spending at least 2× break-even CPA.":"CPA is materially above break-even after meaningful spend."):
@@ -372,8 +377,8 @@ function renderCreatives(currency){
     metric("Spend",money(spend,currency),arr.length+" creatives in selected range"),
     metric("Orders",Math.round(orders).toString(),"Shopify-attributed in selected range"),
     metric("Revenue",money(revenue,currency),"Attributed Shopify revenue in selected range"),
-    metric("True profit",money(profit,currency),"Selected-range contribution after creative spend",profit>=0?"good":"bad"),
-    metric("Margin",pct(revenue?profit/revenue:0),"Selected-range creative contribution margin"),
+    metric("Creative profit",shopifyLedgerReady()?money(profit,currency):"—",shopifyLedgerReady()?"Estimated contribution after ad spend":"Requires Shopify sales and costs",shopifyLedgerReady()?(profit>=0?"good":"bad"):""),
+    metric("Margin",shopifyLedgerReady()?pct(revenue?profit/revenue:0):"—","Requires Shopify sales and costs"),
     metric("CPA",money(orders?spend/orders:0,currency),"Spend ÷ attributed orders")
   ].join("");
   $("creative-grid").innerHTML=arr.length?arr.map(x=>{
@@ -385,7 +390,7 @@ function renderCreatives(currency){
       '<div class="creative-media">'+media+'<span class="provider">'+providerIcon(x.provider||"unknown")+' '+esc(x.provider||"unknown")+'</span></div>'+
       '<div class="creative-body"><div class="creative-head"><div><b>'+esc(x.ad_name||"Unnamed creative")+'</b><small>'+esc(x.campaign_name||"")+'</small></div><span class="signal '+esc(x.recommendation||"watch")+'">'+esc(x.recommendation||"watch")+'</span></div>'+
       '<div class="decision-note"><b>'+esc(strength)+' data</b><span>'+esc(x.decision_reason||"Waiting for enough spend and orders.")+'</span></div>'+
-      '<div class="creative-kpis"><div><span>Spend</span><b>'+money(x.spend,currency)+'</b></div><div><span>Orders</span><b>'+Math.round(n(x.orders))+'</b></div><div><span>Revenue</span><b>'+money(x.revenue,currency)+'</b></div><div><span>CPA</span><b>'+money(x.cpa,currency)+'</b></div><div><span>Break-even CPA</span><b>'+money(x.break_even_cpa||x.store_break_even_cpa,currency)+'</b></div><div><span>True ROAS</span><b>'+n(x.true_roas).toFixed(2)+'×</b></div><div><span>Profit</span><b class="'+(n(x.profit)>=0?"positive":"negative")+'">'+money(x.profit,currency)+'</b></div><div><span>Confidence</span><b>'+pct(x.attribution_confidence)+'</b></div></div>'+
+      '<div class="creative-kpis"><div><span>Spend</span><b>'+money(x.spend,currency)+'</b></div><div><span>Orders</span><b>'+Math.round(n(x.orders))+'</b></div><div><span>Revenue</span><b>'+money(x.revenue,currency)+'</b></div><div><span>CPA</span><b>'+money(x.cpa,currency)+'</b></div><div><span>Break-even CPA</span><b>'+money(x.break_even_cpa||x.store_break_even_cpa,currency)+'</b></div><div><span>True ROAS</span><b>'+n(x.true_roas).toFixed(2)+'×</b></div><div><span>Profit</span><b class="'+(n(x.profit)>=0?"positive":"negative")+'">'+(shopifyLedgerReady()?money(x.profit,currency):"—")+'</b></div><div><span>Confidence</span><b>'+pct(x.attribution_confidence)+'</b></div></div>'+
       '<div class="creative-tags"><span>Hook: '+esc(x.hook||"Not tagged")+'</span><span>Angle: '+esc(x.angle||"Not tagged")+'</span><span>Format: '+esc(x.format||x.media_type||"Unknown")+'</span><span>'+days+' days in range</span><span>'+n(x.view_through_orders)+' view-through</span></div>'+
       '</div></article>';
   }).join(""):'<div class="empty">No creative activity in this date range.</div>';
@@ -424,7 +429,7 @@ function openCreativeDetail(provider,adId){
   modal.innerHTML='<div class="creative-detail-panel"><div class="creative-detail-header"><div><small>'+esc(provider.toUpperCase())+' · AD '+esc(adId)+'</small><h2>'+esc(ad.ad_name||"Creative analysis")+'</h2><p>'+esc(ad.campaign_name||"")+'</p></div><button type="button" class="secondary" data-close-creative aria-label="Close creative details">Close ×</button></div>'+
     '<div class="creative-detail-kpis">'+
       metricCell("Ad spend",money(ad.spend,c))+metricCell("Attributed revenue",money(ad.revenue,c))+
-      metricCell("Estimated contribution profit",money(ad.profit,c))+metricCell("CPA",money(ad.cpa,c))+
+      metricCell("Estimated contribution profit",shopifyLedgerReady()?money(ad.profit,c):"—")+metricCell("CPA",ad.orders?money(ad.cpa,c):"—")+
       metricCell("Attributed orders",String(Math.round(n(ad.orders))))+metricCell("ROAS",n(ad.true_roas).toFixed(2)+"×")+
       metricCell("Impressions",Math.round(n(ad.impressions)).toLocaleString())+metricCell("CTR",(n(ad.impressions)?n(ad.clicks)/n(ad.impressions)*100:0).toFixed(2)+"%")+
     '</div><section><h3>Daily ad spend</h3><p class="muted">Financial attribution is an estimate. Platform metrics may differ from Shopify orders.</p>'+daily+'</section>'+
@@ -650,10 +655,11 @@ function renderTopAds(){
   }else $("top-ads-body").innerHTML='<tr><td colspan="7" class="empty">No ad activity in this date range.</td></tr>';
 }
 function renderProfit(s,c){
-  $("profit-metrics").innerHTML=[metric("Gross sales",money(s.gross,c)),metric("Net revenue",money(s.net,c)),metric("Pre-ad contribution",money(s.preAd,c)),metric("Ad spend",money(s.adSpend,c)),metric("True profit",money(s.profit,c),"",s.profit>=0?"good":"bad"),metric("Margin",pct(s.margin))].join("");
+  const ready=shopifyLedgerReady();
+  $("profit-metrics").innerHTML=[metric("Gross sales",ready?money(s.gross,c):"—"),metric("Net revenue",ready?money(s.net,c):"—"),metric("Pre-ad contribution",ready?money(s.preAd,c):"—"),metric("Ad spend",money(s.adSpend,c)),metric("Profit",ready?money(s.profit,c):"—",ready?"Estimated contribution":"Requires Shopify orders",ready?(s.profit>=0?"good":"bad"):""),metric("Margin",ready?pct(s.margin):"—")].join("");
   const rows=[["Gross sales",s.gross,"plus"],["Discounts",-sum(state.daily,"discounts"),"minus"],["Refunds",-s.refunds,"minus"],["COGS",-s.cogs,"minus"],["Fulfillment",-s.fulfillment,"minus"],["Payment fees",-s.fees,"minus"],["Variable costs",-s.variable,"minus"],["Ad spend",-s.adSpend,"minus"],["Operating expenses",-s.expenses,"minus"],["True contribution profit",s.profit,"total"]];
   const max=Math.max(1,s.gross);
-  $("waterfall").innerHTML=rows.map(r=>'<div class="water-row '+r[2]+'"><span>'+esc(r[0])+'</span><div class="water-track"><i style="width:'+Math.min(100,Math.abs(r[1])/max*100)+'%"></i></div><b>'+(r[1]<0?"−":"")+money(Math.abs(r[1]),c)+'</b></div>').join("");
+  $("waterfall").innerHTML=!ready?'<div class="empty">Advertising spend has imported. Connect and sync Shopify before viewing a profit waterfall.</div>':rows.map(r=>'<div class="water-row '+r[2]+'"><span>'+esc(r[0])+'</span><div class="water-track"><i style="width:'+Math.min(100,Math.abs(r[1])/max*100)+'%"></i></div><b>'+(r[1]<0?"−":"")+money(Math.abs(r[1]),c)+'</b></div>').join("");
 }
 
 function renderAds(){
