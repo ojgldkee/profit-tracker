@@ -360,7 +360,7 @@ function renderCreatives(currency){
     const media=thumb?'<img src="'+esc(thumb)+'" loading="lazy" referrerpolicy="no-referrer" alt="">':'<div class="creative-placeholder">'+esc((x.media_type||x.format||"AD").toUpperCase())+'</div>';
     const strength=x.data_strength||"early";
     const days=Math.max(1,Math.min(state.range,Math.ceil((Date.now()-new Date(x.first_seen_at||Date.now()).getTime())/86400000)+1));
-    return '<article class="creative-card">'+
+    return '<article class="creative-card creative-open" tabindex="0" role="button" aria-label="View detailed analysis for '+esc(x.ad_name||"creative")+'" data-creative-provider="'+esc(x.provider||"unknown")+'" data-creative-ad-id="'+esc(x.ad_id||"")+'">'+
       '<div class="creative-media">'+media+'<span class="provider">'+providerIcon(x.provider||"unknown")+' '+esc(x.provider||"unknown")+'</span></div>'+
       '<div class="creative-body"><div class="creative-head"><div><b>'+esc(x.ad_name||"Unnamed creative")+'</b><small>'+esc(x.campaign_name||"")+'</small></div><span class="signal '+esc(x.recommendation||"watch")+'">'+esc(x.recommendation||"watch")+'</span></div>'+
       '<div class="decision-note"><b>'+esc(strength)+' data</b><span>'+esc(x.decision_reason||"Waiting for enough spend and orders.")+'</span></div>'+
@@ -379,6 +379,48 @@ function renderCreatives(currency){
     '<div class="coverage"><span>Blended coverage</span><b>'+n(blend.attributed_orders)+'</b><small>'+money(blend.attributed_revenue||0,currency)+' mapped in range</small></div>'
   ].join("");
 }
+
+function openCreativeDetail(provider,adId){
+  const ad=creativeRangeAgg().find(x=>String(x.provider||"unknown")===provider&&String(x.ad_id||"")===adId);
+  if(!ad)return;
+  const c=state.store?.currency||"USD";
+  const rows=(state.creativeDaily||[]).filter(r=>String(r.provider||"unknown")===provider&&String(r.ad_id||"")===adId)
+    .sort((a,b)=>String(a.day||"").localeCompare(String(b.day||"")));
+  const metricCell=(label,value)=>'<div class="creative-detail-kpi"><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></div>';
+  const maxSpend=Math.max(1,...rows.map(r=>n(r.spend)));
+  const daily=rows.length?rows.map(r=>{
+    const day=String(r.day||r.date||"");
+    const spend=n(r.spend),revenue=n(r.revenue);
+    return '<div class="creative-detail-day"><span>'+esc(day.slice(5)||day)+'</span><div class="creative-detail-track"><div style="width:'+Math.max(0,Math.min(100,spend/maxSpend*100))+'%"></div></div><small>'+money(spend,c)+' spent · '+money(revenue,c)+' attributed</small></div>';
+  }).join(""):'<p class="muted">No historical creative-level records are available yet.</p>';
+  let modal=$("creative-detail-modal");
+  if(!modal){
+    modal=document.createElement("div");modal.id="creative-detail-modal";modal.className="creative-detail-overlay";
+    modal.setAttribute("role","dialog");modal.setAttribute("aria-modal","true");modal.setAttribute("aria-label","Creative performance details");
+    document.body.appendChild(modal);
+    modal.addEventListener("click",e=>{if(e.target===modal||e.target.closest("[data-close-creative]"))modal.remove()});
+  }
+  modal.innerHTML='<div class="creative-detail-panel"><div class="creative-detail-header"><div><small>'+esc(provider.toUpperCase())+' · AD '+esc(adId)+'</small><h2>'+esc(ad.ad_name||"Creative analysis")+'</h2><p>'+esc(ad.campaign_name||"")+'</p></div><button type="button" class="secondary" data-close-creative aria-label="Close creative details">Close ×</button></div>'+
+    '<div class="creative-detail-kpis">'+
+      metricCell("Ad spend",money(ad.spend,c))+metricCell("Attributed revenue",money(ad.revenue,c))+
+      metricCell("Estimated contribution profit",money(ad.profit,c))+metricCell("CPA",money(ad.cpa,c))+
+      metricCell("Attributed orders",String(Math.round(n(ad.orders))))+metricCell("ROAS",n(ad.true_roas).toFixed(2)+"×")+
+      metricCell("Impressions",Math.round(n(ad.impressions)).toLocaleString())+metricCell("CTR",(n(ad.impressions)?n(ad.clicks)/n(ad.impressions)*100:0).toFixed(2)+"%")+
+    '</div><section><h3>Daily ad spend</h3><p class="muted">Financial attribution is an estimate. Platform metrics may differ from Shopify orders.</p>'+daily+'</section>'+
+    '<section><h3>Creative analysis roadmap</h3><p class="muted">Video retention, hook rate, 25–100% completion, fatigue trends, audience breakdowns, creative comparisons, and richer per-ad insights will appear after the corresponding TikTok or Meta reporting fields are connected.</p></section></div>';
+  const close=modal.querySelector("[data-close-creative]");
+  close?.focus();
+}
+document.addEventListener("click",e=>{
+  const card=e.target.closest?.(".creative-open");
+  if(card&&!e.target.closest("a,button"))openCreativeDetail(card.dataset.creativeProvider,card.dataset.creativeAdId);
+});
+document.addEventListener("keydown",e=>{
+  if(e.key==="Escape"&&$("creative-detail-modal"))$("creative-detail-modal").remove();
+  if((e.key==="Enter"||e.key===" ")&&e.target.matches?.(".creative-open")){
+    e.preventDefault();openCreativeDetail(e.target.dataset.creativeProvider,e.target.dataset.creativeAdId);
+  }
+});
 function renderCustomers(currency){
   const rows=state.customerDaily||[],cs=state.customerSummary||{};
   const newOrders=sum(rows,"new_orders"),retOrders=sum(rows,"returning_orders"),newRev=sum(rows,"new_revenue"),retRev=sum(rows,"returning_revenue"),adSpend=sum(rows,"ad_spend"),newProfit=sum(rows,"new_customer_profit");
