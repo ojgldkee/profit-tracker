@@ -762,7 +762,12 @@ function renderHealth(){
 }
 $("shopify-form").onsubmit=async e=>{
   e.preventDefault();
-  const payload=Object.fromEntries(new FormData(e.target));
+  const form=e.target;
+  const submit=form.querySelector('button[type="submit"]');
+  if(submit?.disabled)return;
+  const originalLabel=submit?.textContent||"Connect Shopify";
+  if(submit){submit.disabled=true;submit.textContent="Verifying Shopify installation…"}
+  const payload=Object.fromEntries(new FormData(form));
   if(state.addingStore){payload.new_store=true;payload.store_id=null}
   try{
     const j=await invoke("saveShopify",payload);
@@ -779,7 +784,11 @@ $("shopify-form").onsubmit=async e=>{
         toast("Shopify connected but the first order import failed: "+(syncError.message||syncError),"bad");
       }
     }
-  }catch(err){toast(err.message,"bad")}
+  }catch(err){
+    const msg=isNetworkFailure(err)?"Couldn't reach the Shopify connection API. Refresh and retry. If the issue continues, inspect the Supabase Edge Function response.":(err.message||String(err));
+    toast(msg,"bad");
+    if($("shopify-connect-message")){$("shopify-connect-message").textContent=msg;$("shopify-connect-message").classList.remove("hidden")}
+  }finally{if(submit){submit.disabled=false;submit.textContent=originalLabel}}
 };
 if($("repair-shopify"))$("repair-shopify").onclick=async()=>{
   const btn=$("repair-shopify"),old=btn.innerHTML;btn.disabled=true;btn.innerHTML='<i class="fa-solid fa-spinner fa-spin"></i> Checking…';
