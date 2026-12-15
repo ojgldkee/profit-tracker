@@ -36,6 +36,61 @@ async function graphAccounts(token: string, version = "v23.0") {
   return result.filter((x) => x.id);
 }
 
+
+function creativeCopy(creative: any) {
+  const spec = creative?.object_story_spec || {};
+  const link = spec.link_data || {};
+  const video = spec.video_data || {};
+  const primary = creative?.body || link.message || video.message || "";
+  const headline = creative?.title || link.name || video.title || "";
+  const videoId = creative?.video_id || video.video_id || "";
+  const thumb = creative?.thumbnail_url || creative?.image_url || "";
+  const image = creative?.image_url || creative?.thumbnail_url || "";
+  return { primary: String(primary || ""), headline: String(headline || ""), thumb: String(thumb || ""), image: String(image || ""), video: Boolean(videoId || spec.video_data) };
+}
+
+async function syncCreativeLibrary(admin: any, store: any, cred: any, account: string, version: string, token: string) {
+  let next = `https://graph.facebook.com/${version}/${account}/ads?fields=id,name,created_time,campaign{id,name},adset{id,name},creative{title,body,thumbnail_url,image_url,video_id,object_story_spec}&limit=100`;
+  const ads: any[] = [];
+  for (let page = 0; page < 6 && next; page++) {
+    const response = await fetch(next, { headers: { Authorization: "Bearer " + token } });
+    const payload = await response.json();
+    if (!response.ok || payload.error) break;
+    ads.push(...(payload.data || []));
+    const candidate = String(payload.paging?.next || "");
+    if (candidate && !candidate.startsWith("https://graph.facebook.com/")) break;
+    next = candidate;
+  }
+  const ageResponse = await fetch(`https://graph.facebook.com/${version}/${account}/insights?level=ad&breakdowns=age&date_preset=last_30d&limit=500&fields=ad_id,spend,impressions,clicks`, { headers: { Authorization: "Bearer " + token } });
+  const agePayload = await ageResponse.json();
+  const ages: Record<string, any[]> = {};
+  for (const row of agePayload.data || []) {
+    const id = String(row.ad_id || "");
+    if (!id) continue;
+    ages[id] = ages[id] || [];
+    ages[id].push({ age: row.age, spend: num(row.spend), impressions: num(row.impressions), clicks: num(row.clicks) });
+  }
+  const records = ads.filter((ad) => ad.id).map((ad) => {
+    const copy = creativeCopy(ad.creative || {});
+    return {
+      store_id: store.id, provider: "meta", account_id: account, ad_id: String(ad.id), ad_name: ad.name || "",
+      campaign_id: ad.campaign?.id || "", campaign_name: ad.campaign?.name || "",
+      adset_id: ad.adset?.id || "", adset_name: ad.adset?.name || "",
+      thumbnail_url: copy.thumb || null, media_url: copy.image || null,
+      media_type: copy.video ? "video" : "image", format: copy.video ? "video" : "image",
+      primary_text: copy.primary || null, headline: copy.headline || null,
+      first_seen_at: ad.created_time || null, last_seen_at: new Date().toISOString(),
+      metadata: { created_time: ad.created_time || null, age: ages[String(ad.id)] || [] },
+      updated_at: new Date().toISOString()
+    };
+  });
+  for (let i = 0; i < records.length; i += 200) {
+    const up = await admin.from("creatives").upsert(records.slice(i, i + 200), { onConflict: "store_id,provider,account_id,ad_id" });
+    if (up.error) throw up.error;
+  }
+  return records.length;
+}
+
 async function syncOne(admin: any, store: any, cred: any) {
   const version = cred.metadata?.api_version || "v23.0";
   const account = normalizeAccount(cred.external_account_id);
@@ -74,10 +129,13 @@ async function syncOne(admin: any, store: any, cred: any) {
     const up = await admin.from("ad_daily").upsert(rows.slice(i, i + 500), { onConflict: "store_id,provider,account_id,day,ad_id" });
     if (up.error) throw up.error;
   }
+  let creatives = 0;
+  try { creatives = await syncCreativeLibrary(admin, store, cred, account, version, cred.access_token); }
+  catch (_creativeError) { creatives = 0; }
   await admin.from("integration_credentials").update({
     last_sync_at: new Date().toISOString(), last_error: null, status: "connected", updated_at: new Date().toISOString()
   }).eq("id", cred.id);
-  return "Synced " + rows.length + " rows for " + (cred.metadata?.account_name || account) + ".";
+  return "Synced " + rows.length + " rows and " + creatives + " creatives for " + (cred.metadata?.account_name || account) + ".";
 }
 
 Deno.serve(async (req) => {

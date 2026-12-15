@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#090b0f"/>
   <title>Profit Tracker</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css"/>
-  <link rel="stylesheet" href="./styles.css?v=18"/>
+  <link rel="stylesheet" href="./styles.css?v=19"/>
 </head>
 <body>
 <div id="toast"></div>
@@ -157,7 +157,8 @@
       <div class="metric-grid" id="ads-metrics"></div>
       <article class="card">
         <div class="card-head"><div><p class="kicker">MULTI-PLATFORM LEDGER</p><h2>Campaign & creative performance</h2></div><small class="muted">Reported attribution is shown separately from store profit.</small></div>
-        <div class="table-wrap"><table><thead><tr><th>Ad</th><th>Platform</th><th>Campaign</th><th>Spend</th><th>Purchases</th><th>Reported revenue</th><th>ROAS</th><th>CPA</th></tr></thead><tbody id="ads-body"></tbody></table></div>
+        <div id="ad-detail" class="hidden"></div>
+        <div class="table-wrap" id="ads-ledger"><table><thead><tr><th>Ad</th><th>Campaign</th><th>Spend</th><th>Impr.</th><th>Clicks</th><th>CTR</th><th>CPC</th><th>CPM</th><th>CPA</th></tr></thead><tbody id="ads-body"></tbody></table></div>
       </article>
     </section>
 
@@ -415,6 +416,6 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"></script>
-<script src="./app.js?v=18"></script>
+<script src="./app.js?v=19"></script>
 </body>
 </html>
