@@ -111,14 +111,27 @@ Deno.serve(async (req) => {
     const url = Deno.env.get("SUPABASE_URL") || "";
     const anon = Deno.env.get("SUPABASE_ANON_KEY") || "";
     const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-    const userClient = createClient(url, anon, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
-    const { data: { user }, error: userError } = await userClient.auth.getUser(token);
-    if (userError || !user) return json({ error: "Invalid session" }, 401);
     const admin = createClient(url, service, { auth: { persistSession: false } });
-    const { data: store } = await admin.from("stores").select("id,owner_user_id").eq("id", storeId).maybeSingle();
-    if (!store || store.owner_user_id !== user.id) return json({ error: "Store not found" }, 403);
-
+    const automated = req.headers.get("x-pt-automation") === "1";
+    if (automated) {
+      if (action !== "sync" || !/^[0-9a-f]{64}$/i.test(token)) return json({ error: "Unauthorized scheduler request" }, 401);
+      const { data: config } = await admin.from("sync_automation").select("secret_hash,enabled").eq("store_id", storeId).maybeSingle();
+      if (!config?.enabled) return json({ error: "Scheduler disabled" }, 403);
+      const raw = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+      const computed = Array.from(new Uint8Array(raw), (b) => b.toString(16).padStart(2, "0")).join("");
+      const expected = String(config.secret_hash || "");
+      let mismatch = computed.length ^ expected.length;
+      for (let i = 0; i < Math.min(computed.length, expected.length); i++) mismatch |= computed.charCodeAt(i) ^ expected.charCodeAt(i);
+      if (mismatch !== 0) return json({ error: "Unauthorized scheduler request" }, 401);
+    } else {
+      const userClient = createClient(url, anon, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
+      const { data: { user }, error: userError } = await userClient.auth.getUser(token);
+      if (userError || !user) return json({ error: "Invalid session" }, 401);
+      const { data: store } = await admin.from("stores").select("id,owner_user_id").eq("id", storeId).maybeSingle();
+      if (!store || store.owner_user_id !== user.id) return json({ error: "Store not found" }, 403);
+    }
     if (action === "disconnect") {
+      if (automated) return json({ error: "Scheduler cannot disconnect" }, 403);
       await admin.from("integration_credentials").update({ status: "disconnected", access_token: null, updated_at: new Date().toISOString() })
         .eq("store_id", storeId).eq("provider", "reign");
       return json({ ok: true });
