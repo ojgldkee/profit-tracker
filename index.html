@@ -135,19 +135,269 @@
       </article>
     </section>
 
-    <!-- Rest of original content restored from backup. Full file is being restored. -->
+    <section id="page-profit" class="page">
+      <div class="metric-grid" id="profit-metrics"></div>
+      <article class="card">
+        <div class="card-head"><div><p class="kicker">PROFIT WATERFALL</p><h2>Where every dollar went</h2></div></div>
+        <div id="waterfall" class="waterfall"></div>
+      </article>
+      <article class="card callout">
+        <div><p class="kicker">ACCOUNTING MODEL</p><h2>ROAS never gets to define profit.</h2><p>Shopify revenue is the financial ledger. Ad platforms supply spend and attributed revenue. Profit Tracker subtracts actual costs independently.</p></div>
+      </article>
+    </section>
+
+    <section id="page-ads" class="page">
+      <div class="toolbar">
+        <div class="segmented" id="platform-filter"><button class="active" data-provider="all">All</button></div>
+        <label class="ad-account-control">Ad account
+          <select id="ad-account-filter" aria-label="Choose one advertising account"><option value="">Loading ad accounts…</option></select>
+        </label>
+        <button class="secondary" data-jump="settings">+ Add ad source</button>
+      </div>
+      <div class="metric-grid" id="ads-metrics"></div>
+      <article class="card">
+        <div class="card-head"><div><p class="kicker">MULTI-PLATFORM LEDGER</p><h2>Campaign & creative performance</h2></div><small class="muted">Reported attribution is shown separately from store profit.</small></div>
+        <div class="table-wrap"><table><thead><tr><th>Ad</th><th>Platform</th><th>Campaign</th><th>Spend</th><th>Purchases</th><th>Reported revenue</th><th>ROAS</th><th>CPA</th></tr></thead><tbody id="ads-body"></tbody></table></div>
+      </article>
+    </section>
+
+    <section id="page-creatives" class="page">
+      <p class="muted" id="creative-account-notice">Showing the advertising account selected on the Ads page.</p>
+      <div class="metric-grid" id="creative-metrics"></div>
+      <article class="card">
+        <div class="card-head"><div><p class="kicker">TRUE CREATIVE ECONOMICS</p><h2>Creative dashboard</h2></div><small class="muted">Shopify-attributed orders + real product economics, not just platform ROAS.</small></div>
+        <div id="creative-grid" class="creative-grid"></div>
+      </article>
+      <article class="card">
+        <div class="card-head"><div><p class="kicker">ATTRIBUTION COVERAGE</p><h2>How much of revenue is explainable?</h2></div></div>
+        <div id="attribution-coverage" class="coverage-grid"></div>
+      </article>
+    </section>
+
+    <section id="page-customers" class="page">
+      <div class="metric-grid" id="customer-metrics"></div>
+      <div class="grid2">
+        <article class="card"><div class="card-head"><div><p class="kicker">NEW CUSTOMER ECONOMICS</p><h2>Acquisition profitability</h2></div></div><div id="new-customer-panel"></div></article>
+        <article class="card"><div class="card-head"><div><p class="kicker">RETURNING CUSTOMER ECONOMICS</p><h2>Repeat purchase value</h2></div></div><div id="returning-customer-panel"></div></article>
+      </div>
+      <article class="card"><div class="card-head"><div><p class="kicker">CUSTOMER TREND</p><h2>New vs returning</h2></div></div><div id="customer-table" class="table-wrap"></div></article>
+    </section>
+
+    <section id="page-subscriptions" class="page">
+      <div class="metric-grid" id="subscription-metrics"></div>
+      <div class="grid2">
+        <article class="card">
+          <div class="card-head"><div><p class="kicker">MONTHLY COHORTS</p><h2>Subscription profitability heatmap</h2></div></div>
+          <div id="cohort-monthly" class="cohort-wrap"></div>
+        </article>
+        <article class="card">
+          <div class="card-head"><div><p class="kicker">WEEKLY COHORTS</p><h2>Early retention & contribution</h2></div></div>
+          <div id="cohort-weekly" class="cohort-wrap"></div>
+        </article>
+      </div>
+      <article class="card">
+        <div class="card-head"><div><p class="kicker">SUBSCRIPTION ECONOMICS</p><h2>First order → rebills → payback</h2></div><small class="muted">Confirmed churn is shown only when the subscription provider exposes contract status; otherwise status is clearly marked inferred.</small></div>
+        <div class="table-wrap"><table><thead><tr><th>Subscription</th><th>Status</th><th>Orders</th><th>Rebills</th><th>First-order profit</th><th>Rebill revenue</th><th>LTV</th><th>30d profit</th><th>60d</th><th>90d</th><th>Payback</th></tr></thead><tbody id="subscriptions-body"></tbody></table></div>
+      </article>
+    </section>
+
+    <section id="page-orders" class="page">
+      <div class="metric-grid" id="orders-metrics"></div>
+      <article class="card"><div class="card-head"><div><p class="kicker">ORDER LEDGER</p><h2>Profit by order</h2></div></div>
+        <div class="table-wrap"><table><thead><tr><th>Order</th><th>Date</th><th>Revenue</th><th>COGS</th><th>Fulfillment</th><th>Fees</th><th>Blended ad cost</th><th>Profit</th></tr></thead><tbody id="orders-body"></tbody></table></div>
+      </article>
+    </section>
+
     <section id="page-products" class="page">
       <div id="product-grid" class="product-grid"></div>
     </section>
 
     <section id="page-expenses" class="page">
       <div class="grid2">
-        <!-- original expenses content -->
+        <article class="card">
+          <div class="card-head"><div><p class="kicker">ADD EXPENSE</p><h2>Operating expense</h2></div></div>
+          <form id="expense-form" class="form-grid">
+            <label>Label<input name="label" placeholder="Appstle, creator fee, contractor..." required></label>
+            <label>Amount<input name="amount" type="number" min="0" step="0.01" placeholder="0.00" required></label>
+            <label>Date<input name="day" type="date"></label>
+            <label>Category<select name="category"><option>software</option><option>creative</option><option>contractor</option><option>chargeback</option><option>other</option></select></label>
+            <button class="primary" type="submit">Add expense</button>
+          </form>
+        </article>
+        <article class="card">
+          <div class="card-head"><div><p class="kicker">COST ENGINE</p><h2>Add cost rule</h2></div></div>
+          <form id="cost-form" class="form-grid">
+            <label>Name<input name="label" placeholder="3PL pick & pack" required></label>
+            <label>Rule<select name="kind"><option value="fulfillment_per_order">Fulfillment per order</option><option value="variable_per_order">Other variable per order</option><option value="payment_percent">Payment % estimate</option><option value="daily_fixed">Daily fixed cost</option><option value="monthly_fixed">Monthly fixed cost</option></select></label>
+            <label>Value<input name="value" type="number" min="0" step="0.01" required></label>
+            <button class="primary" type="submit">Save rule</button>
+          </form>
+        </article>
       </div>
+      <article class="card"><div class="card-head"><div><p class="kicker">RECENT</p><h2>Expenses</h2></div></div><div id="expense-list" class="list"></div></article>
     </section>
 
     <section id="page-settings" class="page">
-      <!-- original settings -->
+      <div id="setup-intro" class="setup-intro card">
+        <div>
+          <p class="kicker">EASY SETUP</p>
+          <h2>Connect your store in a few steps</h2>
+          <p class="muted big-copy">Start with Shopify. Then connect the ad platforms you actually use. Profit Tracker will pull orders, costs, ad spend, attribution and subscription economics into one place.</p>
+        </div>
+        <div class="setup-steps">
+          <span><b>1</b> Shopify</span><span><b>2</b> Ads</span><span><b>3</b> Install tracking</span><span><b>4</b> Done</span>
+        </div>
+      </div>
+
+      <article id="shopify-connected-summary" class="card connected-store-card hidden">
+        <div class="connected-store-main">
+          <div class="platform-icon shopify brand-logo"><i class="fa-brands fa-shopify"></i></div>
+          <div>
+            <p class="kicker">SHOPIFY STORE</p>
+            <h2 id="connected-store-name">Store connected</h2>
+            <p id="connected-store-domain" class="muted"></p>
+          </div>
+        </div>
+        <div class="connected-store-facts">
+          <div><span>Plan</span><b id="connected-store-plan">—</b></div>
+          <div><span>Card fees</span><b id="connected-store-fees">—</b></div>
+          <div><span>Last sync</span><b id="connected-store-sync">Never</b></div>
+          <div><span>Tracking</span><b id="connected-store-tracker">Not installed</b></div>
+        </div>
+        <div id="shopify-permission-warning" class="permission-warning hidden"></div>
+        <div class="connected-store-actions">
+          <button id="sync-shopify" class="primary" type="button"><i class="fa-solid fa-rotate"></i> Sync now</button>
+          <button id="install-tracker" class="secondary" type="button"><i class="fa-solid fa-crosshairs"></i> Install tracking</button>
+          <button id="repair-shopify" class="secondary" type="button"><i class="fa-solid fa-rotate"></i> Re-check permissions</button>
+          <a class="secondary button-link" href="https://dev.shopify.com/dashboard" target="_blank" rel="noopener"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open Shopify Dev Dashboard</a>
+          <button id="edit-shopify" class="secondary subtle" type="button"><i class="fa-solid fa-key"></i> Change credentials</button>
+          <button id="add-store" class="secondary" type="button"><i class="fa-solid fa-plus"></i> Connect another store</button>
+        </div>
+      </article>
+
+      <div class="settings-grid">
+        <article id="shopify-card" class="card integration-card featured">
+          <div class="integration-top">
+            <div class="platform-icon shopify brand-logo"><i class="fa-brands fa-shopify"></i></div>
+            <div><p class="kicker">STEP 1 · COMMERCE</p><h2>Shopify</h2><p>Orders, refunds, product costs, payment fees, customers and subscriptions.</p></div>
+            <span id="shopify-status" class="status-badge">Not connected</span>
+          </div>
+
+          <div class="help-box">
+            <b>Shopify changed this in 2026.</b>
+            <p>For new custom apps, you usually will not find a copyable Admin API token in Shopify. Use the <strong>Client ID</strong> and <strong>Client secret</strong> from your app in Shopify Dev Dashboard instead.</p>
+            <ol>
+              <li>Shopify Admin → Settings → Apps → Develop apps → Build apps in Dev Dashboard</li>
+              <li>Open your Profit Tracker app</li>
+              <li>Copy the Client ID and Client secret</li>
+              <li>Enable <code>read_orders</code>, <code>read_products</code>, and <code>read_inventory</code> for orders and product costs. Add <code>read_customers</code> for customer reporting; request <code>read_all_orders</code> if approved for older history. <code>write_themes</code> is optional and not needed for read-only profit reporting.</li>
+              <li>Release the app version and install it on your Shopify store. Then enter the Client ID and Client secret below; the first order import starts automatically after a successful connection.</li>
+            </ol>
+          </div>
+
+          <form id="shopify-form" class="form-grid">
+            <label class="span2">Your Shopify store domain
+              <input name="shop_domain" placeholder="your-store.myshopify.com" required>
+              <small>Use the permanent .myshopify.com address, not your custom domain.</small>
+            </label>
+            <label>Client ID
+              <input name="client_id" autocomplete="off" placeholder="From Shopify Dev Dashboard">
+            </label>
+            <label>Client secret
+              <input name="client_secret" type="password" autocomplete="new-password" placeholder="From Shopify Dev Dashboard">
+            </label>
+            <details class="advanced span2">
+              <summary>Using an old Shopify custom app? Use legacy Admin API token instead</summary>
+              <label>Legacy Admin API token<input name="access_token" type="password" placeholder="shpat_..."></label>
+            </details>
+            <button class="primary large" type="submit">Connect Shopify</button>
+            <p id="shopify-connect-message" class="hidden muted span2" role="alert" style="color:#ff9b9b;white-space:normal;overflow-wrap:anywhere"></p>
+            <button id="cancel-shopify-edit" class="secondary large" type="button">Cancel</button>
+          </form>
+        </article>
+
+        <article class="card integration-card">
+          <div class="integration-top"><div class="platform-icon meta brand-logo"><i class="fa-brands fa-meta"></i></div><div><p class="kicker">ADS</p><h2>Meta Ads</h2><p>Spend, purchases, campaigns, ad sets and creative performance.</p></div><span id="meta-status" class="status-badge">Not connected</span></div>
+          <form id="meta-form" class="form-grid">
+            <label class="span2">Meta access token<input name="access_token" type="password" placeholder="Marketing API access token" required></label>
+            <label class="span2">Ad account ID<input name="account_id" placeholder="act_123... (optional if auto-discovered)"></label>
+            <button class="primary large" type="submit">Connect Meta</button>
+            <button id="sync-meta" class="secondary large" type="button">Sync Meta now</button>
+          </form>
+          <div class="help-box">
+            <b>Connected but not showing your active ads?</b>
+            <p>Find every ad account that your Meta API token can access. Choose the account where your current campaigns run, then sync again. This doesn't change your campaigns.</p>
+            <button id="meta-accounts-refresh" class="secondary" type="button">Find my Meta ad accounts</button>
+            <div id="meta-account-picker" class="hidden" style="margin-top:12px">
+              <label for="meta-account-options">Use this advertising account</label>
+              <select id="meta-account-options" style="width:100%;margin:8px 0"></select>
+              <button id="meta-account-select" class="secondary" type="button">Use selected account and sync</button>
+              <p id="meta-account-message" class="muted" aria-live="polite"></p>
+            </div>
+          </div>
+        </article>
+
+        <article class="card integration-card">
+          <div class="integration-top"><div class="platform-icon google brand-logo"><i class="fa-brands fa-google"></i></div><div><p class="kicker">ADS</p><h2>Google Ads</h2><p>Native Google Ads API connection using the current v26 reporting API.</p></div><span id="google-status" class="status-badge">Not connected</span></div>
+          <form id="google-form" class="form-grid">
+            <label class="span2">OAuth access token<input name="access_token" type="password" placeholder="Google OAuth access token" required></label>
+            <label>Developer token<input name="developer_token" type="password" placeholder="Google Ads developer token" required></label>
+            <label>Customer ID<input name="customer_id" placeholder="123-456-7890" required></label>
+            <label class="span2">Manager customer ID <small>(only if you use an MCC)</small><input name="login_customer_id" placeholder="Optional"></label>
+            <button class="primary large" type="submit">Connect Google Ads</button>
+            <button id="sync-google" class="secondary large" type="button">Sync Google now</button>
+          </form>
+        </article>
+
+        <article class="card integration-card">
+          <div class="integration-top"><div class="platform-icon tiktok brand-logo"><i class="fa-brands fa-tiktok"></i></div><div><p class="kicker">ADS</p><h2>TikTok Ads</h2><p>Native TikTok API for Business reporting connection.</p></div><span id="tiktok-status" class="status-badge">Not connected</span></div>
+          <div class="help-box">
+            <b>Automatically authorize TikTok Ads</b>
+            <p>After TikTok approves your developer app, copy its App ID, App Secret and Advertiser authorization URL from the TikTok Business Developers portal. The App Secret is sent only to the Supabase backend, never added to GitHub.</p>
+            <p>Registered redirect: <code>https://mujnjfllyklnuydoiotj.supabase.co/functions/v1/tiktok-oauth</code></p>
+          </div>
+          <form id="tiktok-oauth-form" class="form-grid">
+            <label>Developer App ID
+              <input name="app_id" autocomplete="off" placeholder="App ID shown in TikTok Developer Portal" required>
+            </label>
+            <label>Developer App Secret
+              <input name="app_secret" type="password" autocomplete="new-password" placeholder="App Secret (private)" required>
+            </label>
+            <label class="span2">Advertiser authorization URL
+              <input name="advertiser_auth_url" type="url" placeholder="https://business-api.tiktok.com/..." required>
+            </label>
+            <label class="span2">Advertiser ID
+              <input name="advertiser_id" value="7714123179607326740" required>
+            </label>
+            <button class="primary large" type="submit">Authorize TikTok automatically</button>
+          </form>
+          <details class="advanced">
+            <summary>Already have an authorized Marketing API access token? Connect manually</summary>
+          <form id="tiktok-form" class="form-grid">
+            <label class="span2">TikTok access token<input name="access_token" type="password" placeholder="TikTok advertiser access token" required></label>
+            <label class="span2">Advertiser ID<input name="advertiser_id" placeholder="TikTok advertiser ID" required></label>
+            <button class="primary large" type="submit">Connect TikTok Ads</button>
+            <button id="sync-tiktok" class="secondary large" type="button">Sync TikTok now</button>
+          </form>
+          </details>
+        </article>
+      </div>
+
+      <article class="card">
+        <div class="card-head"><div><p class="kicker">OTHER PLATFORMS</p><h2>Import a CSV if there is no connection yet</h2></div><span class="status-badge good">Universal ledger</span></div>
+        <p class="muted big-copy">Snapchat, Pinterest, Microsoft Ads, Amazon Ads, X, Reddit and other networks can still be included immediately.</p>
+        <div class="import-row">
+          <select id="import-provider"><option value="google">Google Ads</option><option value="tiktok">TikTok Ads</option><option value="snapchat">Snapchat Ads</option><option value="pinterest">Pinterest Ads</option><option value="microsoft">Microsoft Ads</option><option value="amazon">Amazon Ads</option><option value="x">X Ads</option><option value="reddit">Reddit Ads</option><option value="other">Other</option></select>
+          <input id="import-file" type="file" accept=".csv,text/csv">
+          <button id="import-btn" class="primary large">Import CSV</button>
+        </div>
+        <div class="csv-help">Accepted headers: <code>date/day, campaign_name, ad_name, spend, impressions, clicks, purchases/conversions, purchase_value/revenue, roas</code></div>
+      </article>
+
+      <article class="card">
+        <div class="card-head"><div><p class="kicker">CONNECTION HEALTH</p><h2>What is connected?</h2></div></div>
+        <div id="integration-list" class="integration-list"></div>
+      </article>
     </section>
   </main>
 </div>

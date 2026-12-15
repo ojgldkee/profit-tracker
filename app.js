@@ -1,1 +1,931 @@
-RESTORE_CONTENT_APP
+const SUPABASE_URL="https://mujnjfllyklnuydoiotj.supabase.co";
+const SUPABASE_KEY="sb_publishable_Ow4gfh354q6hFXNtkEVIqg_VGUEbvqL";
+const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+const API=SUPABASE_URL+"/functions/v1/profit-api";
+
+const state={session:null,store:null,stores:[],addingStore:false,editingShopify:false,daily:[],dailyAll:[],previousDaily:[],ads:[],orders:[],products:[],expenses:[],creatives:[],creativeDaily:[],customerDaily:[],customerSummary:null,subscriptions:[],subscriptionSummary:null,subscriptionStatuses:[],cohortMonthly:[],cohortWeekly:[],anomalyAlerts:[],attributionSummary:[],attributionDaily:[],freshness:null,integrations:[],runs:[],range:7,provider:"all",adAccount:"",authMode:"signin",autoRangeAdjusted:false};
+
+const $=id=>document.getElementById(id);
+const money=(v,c="USD")=>new Intl.NumberFormat("en-US",{style:"currency",currency:c,maximumFractionDigits:2}).format(Number(v||0));
+const pct=v=>new Intl.NumberFormat("en-US",{style:"percent",maximumFractionDigits:1}).format(Number(v||0));
+const n=v=>Number(v||0);
+const sum=(arr,key)=>arr.reduce((s,x)=>s+n(x[key]),0);
+const esc=s=>String(s??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]));
+const localISO=(d=new Date())=>{const y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,"0"),day=String(d.getDate()).padStart(2,"0");return y+"-"+m+"-"+day};
+const addLocalDays=(days,from=new Date())=>{const d=new Date(from);d.setDate(d.getDate()+days);return localISO(d)};
+const isoStart=days=>addLocalDays(-(days-1));
+const toast=(msg,type="good")=>{const d=document.createElement("div");d.className="toast "+type;d.textContent=msg;$("toast").appendChild(d);setTimeout(()=>d.remove(),4200)};
+
+async function invoke(action,payload={}){
+  const token=state.session?.access_token;
+  if(!token) throw new Error("Sign in first");
+  const r=await fetch(API,{method:"POST",headers:{"content-type":"application/json","authorization":"Bearer "+token,"apikey":SUPABASE_KEY},body:JSON.stringify({action,store_id:state.store?.id||null,...payload})});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(j.error||"Request failed");
+  return j;
+}
+
+// Only retry transport failures. Never retry invalid credentials or other Auth errors.
+const isNetworkFailure=err=>err?.name==="AuthRetryableFetchError"||
+  /networkerror|failed to fetch|load failed|network request failed/i.test(String(err?.message||""));
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function authWithNetworkRetry(operation){
+  try{
+    const result=await operation();
+    if(!isNetworkFailure(result?.error))return result;
+  }catch(err){
+    if(!isNetworkFailure(err))throw err;
+  }
+  await delay(900);
+  return await operation();
+}
+function authErrorMessage(err){
+  if(isNetworkFailure(err))return "Couldn't reach the sign-in service. Check your connection and try again. If this keeps happening, check the Supabase project status.";
+  return err?.message||String(err);
+}
+async function boot(){
+  try{
+    const {data,error}=await authWithNetworkRetry(()=>sb.auth.getSession());
+    if(error)throw error;
+    state.session=data?.session||null;
+    showAuth(!state.session);
+    if(state.session)await loadAll();
+  }catch(err){
+    state.session=null;
+    showAuth(true);
+    $("auth-msg").textContent=authErrorMessage(err);
+  }
+}
+function showAuth(show){
+  $("auth-screen").classList.toggle("hidden",!show);
+  $("app").classList.toggle("hidden",show);
+}
+
+document.querySelectorAll(".auth-tab").forEach(b=>b.onclick=()=>{
+  state.authMode=b.dataset.auth;
+  document.querySelectorAll(".auth-tab").forEach(x=>x.classList.toggle("active",x===b));
+  document.querySelectorAll(".signup-only").forEach(x=>x.classList.toggle("hidden",state.authMode!=="signup"));
+  $("auth-form").querySelector("button").textContent=state.authMode==="signup"?"Create account":"Sign in";
+  $("auth-msg").textContent="";
+});
+
+$("auth-form").onsubmit=async e=>{
+  e.preventDefault();
+  const form=$("auth-form"),button=form.querySelector("button");
+  if(button.disabled)return;
+  const email=$("auth-email").value.trim(),password=$("auth-password").value,store_name=$("auth-store").value.trim();
+  button.disabled=true;
+  $("auth-msg").textContent="Connecting securely…";
+  try{
+    if(state.authMode==="signup"){
+      const {data,error}=await authWithNetworkRetry(()=>sb.auth.signUp({email,password,options:{data:{store_name}}}));if(error)throw error;
+      if(!data.session){$("auth-msg").textContent="Account created. Check your email to verify, then sign in.";return}
+      state.session=data.session;
+    }else{
+      const {data,error}=await authWithNetworkRetry(()=>sb.auth.signInWithPassword({email,password}));if(error)throw error;
+      if(!data.session)throw new Error("Sign-in did not return a session. Please try again.");
+      state.session=data.session;
+    }
+    showAuth(false);await loadAll();
+  }catch(err){$("auth-msg").textContent=authErrorMessage(err)}
+  finally{button.disabled=false}
+};
+
+$("signout-btn").onclick=async()=>{await sb.auth.signOut();state.session=null;showAuth(true)};
+
+document.querySelectorAll("#nav button").forEach(b=>b.onclick=()=>openPage(b.dataset.page));
+document.querySelectorAll("[data-jump]").forEach(b=>b.onclick=()=>openPage(b.dataset.jump));
+function openPage(page){
+  document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("active",b.dataset.page===page));
+  document.querySelectorAll(".page").forEach(p=>p.classList.toggle("active",p.id==="page-"+page));
+  $("page-title").textContent=page[0].toUpperCase()+page.slice(1);
+  $("page-kicker").textContent=({overview:"FINANCIAL TRUTH",profit:"CONTRIBUTION ECONOMICS",ads:"MEDIA PERFORMANCE",creatives:"CREATIVE ECONOMICS",customers:"CUSTOMER ECONOMICS",subscriptions:"SUBSCRIPTION ECONOMICS",orders:"ORDER ECONOMICS",products:"PRODUCT ECONOMICS",expenses:"COST CONTROL",settings:"DATA CONNECTIONS"})[page]||"PROFIT TRACKER";
+}
+
+$("range-select").onchange=async e=>{state.range=Number(e.target.value);await loadData();render()};
+$("refresh-btn").onclick=async()=>{await loadAll();toast("Dashboard refreshed")};
+if($("store-select"))$("store-select").onchange=async e=>{
+  const id=e.target.value;if(!id||id==="No store")return;
+  localStorage.setItem("pt_store_id",id);
+  state.addingStore=false;state.editingShopify=false;
+  await loadAll(id);
+};
+
+async function loadAll(preferredStoreId=null){
+  try{
+    const saved=preferredStoreId||localStorage.getItem("pt_store_id")||state.store?.id||null;
+    const status=await invoke("getStatus",{store_id:saved});
+    state.store=status.store;state.stores=status.stores||[];state.integrations=status.integrations||[];state.runs=status.runs||[];
+    if(state.store?.id)localStorage.setItem("pt_store_id",state.store.id);
+    $("brand-store").textContent=state.store?.name||"My Store";
+    renderStoreSwitcher();
+    await loadData();
+    // On a new session, reveal previously synced ads instead of showing a misleading empty 7-day page.
+    if(!state.autoRangeAdjusted && state.range===7 && state.daily.length===0
+       && state.dailyAll.some(x=>x.day<isoStart(7)) ){
+      state.autoRangeAdjusted=true;state.range=30;
+      $("range-select").value="30";
+      await loadData();
+      toast("No records for the last 7 days. Showing the last 30 days of historical data.");
+    }
+    render();
+  }catch(err){toast(err.message,"bad")}
+}
+function renderStoreSwitcher(){
+  const sel=$("store-select");if(!sel)return;
+  sel.innerHTML=(state.stores||[]).map(s=>'<option value="'+esc(s.id)+'" '+(s.id===state.store?.id?"selected":"")+'>'+esc(s.name||s.shop_domain||"Store")+'</option>').join("");
+  if(!(state.stores||[]).length)sel.innerHTML='<option>No store</option>';
+}
+
+
+async function loadData(){
+  const extendedDays=Math.max(state.range*2,30);
+  const extendedStart=isoStart(extendedDays);
+  const currentStart=isoStart(state.range);
+  const storeId=state.store?.id;if(!storeId)return;
+  const [dailyAll,ads,orders,products,expenses,creatives,creativeDaily,customerDaily,customerSummary,subscriptions,subscriptionSummary,subscriptionStatuses,cohortMonthly,cohortWeekly,anomalyAlerts,attributionSummary,attributionDaily,freshness]=await Promise.all([
+    sb.from("daily_profit").select("*").eq("store_id",storeId).gte("day",extendedStart).order("day"),
+    sb.from("ad_daily").select("*").eq("store_id",storeId).gte("day",currentStart).order("spend",{ascending:false}),
+    sb.from("order_profitability").select("*").eq("store_id",storeId).gte("created_at",currentStart+"T00:00:00Z").order("created_at",{ascending:false}).limit(500),
+    sb.from("product_profitability").select("*").eq("store_id",storeId).order("gross_contribution",{ascending:false}).limit(100),
+    sb.from("expenses").select("*").eq("store_id",storeId).gte("day",currentStart).order("day",{ascending:false}),
+    sb.from("creative_profitability").select("*").eq("store_id",storeId).order("profit",{ascending:false}).limit(300),
+    sb.from("creative_daily_profitability").select("*").eq("store_id",storeId).gte("day",currentStart).order("day"),
+    sb.from("customer_economics_daily").select("*").eq("store_id",storeId).gte("day",extendedStart).order("day"),
+    sb.from("customer_summary").select("*").eq("store_id",storeId).maybeSingle(),
+    sb.from("subscription_contract_economics").select("*").eq("store_id",storeId).order("ltv_contribution_profit",{ascending:false}).limit(300),
+    sb.from("subscription_summary").select("*").eq("store_id",storeId).maybeSingle(),
+    sb.from("subscription_contract_status").select("*").eq("store_id",storeId),
+    sb.from("subscription_cohorts_monthly").select("*").eq("store_id",storeId).order("cohort_month").order("period_index"),
+    sb.from("subscription_cohorts_weekly").select("*").eq("store_id",storeId).order("cohort_week").order("period_index"),
+    sb.from("profit_anomaly_alerts").select("*").eq("store_id",storeId).gte("day",extendedStart).order("day",{ascending:false}).limit(20),
+    sb.from("attribution_summary").select("*").eq("store_id",storeId),
+    sb.from("attribution_daily_summary").select("*").eq("store_id",storeId).gte("day",currentStart),
+    sb.from("data_freshness").select("*").eq("store_id",storeId).maybeSingle()
+  ]);
+  for(const x of [dailyAll,ads,orders,products,expenses,creatives,creativeDaily,customerDaily,customerSummary,subscriptions,subscriptionSummary,subscriptionStatuses,cohortMonthly,cohortWeekly,anomalyAlerts,attributionSummary,attributionDaily,freshness])if(x.error)console.warn(x.error);
+  state.dailyAll=dailyAll.data||[];
+  state.daily=state.dailyAll.filter(x=>x.day>=currentStart);
+  const prevEnd=new Date(new Date(currentStart+"T00:00:00Z").getTime()-86400000).toISOString().slice(0,10);
+  const prevStart=new Date(new Date(currentStart+"T00:00:00Z").getTime()-state.range*86400000).toISOString().slice(0,10);
+  state.previousDaily=state.dailyAll.filter(x=>x.day>=prevStart&&x.day<=prevEnd);
+  // Only count the Meta account explicitly configured for the selected store.
+  // Historic imports from other BM accounts stay in the database for audit, never in the active ledger.
+  const activeMeta=state.integrations.find(x=>x.provider==="meta"&&x.status==="connected");
+  const metaAccount=activeMeta?.external_account_id||"";
+  state.ads=(ads.data||[]).filter(a=>a.provider!=="meta"||(metaAccount&&String(a.account_id)===String(metaAccount)));
+  state.orders=orders.data||[];state.products=products.data||[];state.expenses=expenses.data||[];
+  state.creatives=creatives.data||[];state.creativeDaily=creativeDaily.data||[];
+  state.customerDaily=(customerDaily.data||[]).filter(x=>x.day>=currentStart);
+  state.customerSummary=customerSummary.data||null;
+  state.subscriptions=subscriptions.data||[];
+  state.subscriptionSummary=subscriptionSummary.data||null;
+  state.subscriptionStatuses=subscriptionStatuses.data||[];
+  state.cohortMonthly=cohortMonthly.data||[];
+  state.cohortWeekly=cohortWeekly.data||[];
+  state.anomalyAlerts=anomalyAlerts.data||[];
+  state.attributionSummary=attributionSummary.data||[];
+  state.attributionDaily=attributionDaily.data||[];
+  state.freshness=freshness.data||null;
+}
+function shopifyLedgerReady(){
+  return state.integrations.some(x=>x.provider==="shopify"&&x.status==="connected"&&!!x.last_sync_at);
+}
+function summary(rows=state.daily){
+  const d=rows;
+  const gross=sum(d,"gross_sales"),net=sum(d,"net_revenue"),orders=sum(d,"orders"),adSpend=sum(d,"ad_spend"),cogs=sum(d,"cogs"),fulfillment=sum(d,"fulfillment_cost"),fees=sum(d,"payment_fees"),variable=sum(d,"variable_costs"),refunds=sum(d,"refunds"),expenses=sum(d,"expenses"),preAd=sum(d,"pre_ad_contribution"),profit=sum(d,"contribution_profit"),reported=sum(d,"platform_purchase_value");
+  return {gross,net,orders,adSpend,cogs,fulfillment,fees,variable,refunds,expenses,preAd,profit,reported,margin:net?profit/net:0,mer:adSpend?net/adSpend:0,platformRoas:adSpend?reported/adSpend:0,aov:orders?net/orders:0,cpa:orders?adSpend/orders:0,profitOrder:orders?profit/orders:0,breakEvenRoas:preAd>0?net/preAd:0};
+}
+
+function metric(label,value,sub="",tone=""){return '<button type="button" class="metric metric-click '+tone+'" data-metric="'+esc(label)+'"><span>'+esc(label)+'</span><b>'+esc(value)+'</b><small>'+esc(sub)+'</small></button>'}
+
+function render(){
+  const s=summary(),currency=state.store?.currency||"USD";
+  $("hero-profit").textContent=money(s.profit,currency);
+  $("hero-margin").textContent=pct(s.margin)+" margin";
+  $("hero-profit-order").textContent=money(s.profitOrder,currency)+" / order";
+  const profitReady=shopifyLedgerReady();
+  const health=!profitReady?"Incomplete":s.margin>=.25?"Strong":s.margin>=.1?"Watch":s.profit>=0?"Thin":"Losing";
+  $("profit-health").textContent=health;$("profit-health").className=profitReady&&s.profit<0?"negative":"";
+  $("hero-profit").textContent=profitReady?money(s.profit,currency):"—";
+  $("hero-margin").textContent=profitReady?pct(s.margin)+" margin":"Shopify sales required";
+  $("hero-profit-order").textContent=profitReady?money(s.profitOrder,currency)+" / order":"Profit not calculated";
+  $("setup-banner").classList.toggle("hidden",state.orders.length>0||state.integrations.length>0);
+
+  renderComparisons(currency);
+  $("overview-metrics").innerHTML=[
+    metric("Net revenue",money(s.net,currency),s.orders+" real order"+(s.orders===1?"":"s")+" · test orders excluded"),
+    metric("Ad spend",money(s.adSpend,currency),money(s.cpa,currency)+" blended CPA"),
+    metric("Blended MER",s.mer.toFixed(2)+"×","Shopify revenue ÷ all ad spend"),
+    metric("Reported ROAS",s.platformRoas.toFixed(2)+"×","Platform-reported attribution"),
+    metric("Break-even ROAS",s.breakEvenRoas.toFixed(2)+"×",s.mer>=s.breakEvenRoas?"Above break-even":"Below break-even",s.mer>=s.breakEvenRoas?"good":"bad"),
+    metric("AOV",money(s.aov,currency),pct(s.margin)+" contribution margin")
+  ].join("");
+
+  renderTrend();
+  renderTrendMetrics(currency);
+  renderAlerts(s);
+  renderPlatforms();
+  renderTopAds();
+  renderProfit(s,currency);
+  renderAds();
+  renderCreatives(currency);
+  renderCustomers(currency);
+  renderSubscriptions(currency);
+  renderCohorts(currency);
+  renderOrders(currency);
+  renderProducts(currency);
+  renderExpenses(currency);
+  renderSettings();
+  renderHealth();
+  renderFreshness();
+  attachMetricExplainers();
+}
+function delta(current,previous){
+  if(!previous)return current?100:0;
+  return ((current-previous)/Math.abs(previous))*100;
+}
+function deltaText(current,previous){
+  const d=delta(current,previous);
+  if(!isFinite(d))return "—";
+  return (d>=0?"+":"")+d.toFixed(1)+"%";
+}
+function renderComparisons(currency){
+  const rows=[...state.dailyAll].sort((a,b)=>a.day.localeCompare(b.day));
+  const byDay=Object.fromEntries(rows.map(x=>[x.day,x]));
+  const today=localISO();
+  const yesterday=addLocalDays(-1);
+  const lastWeek=addLocalDays(-7);
+  const t=summary(byDay[today]?[byDay[today]]:[]);
+  const y=summary(byDay[yesterday]?[byDay[yesterday]]:[]);
+  const lw=summary(byDay[lastWeek]?[byDay[lastWeek]]:[]);
+  const curr7=summary(rows.filter(x=>x.day>=isoStart(7)));
+  const prev7Start=addLocalDays(-13);
+  const prev7End=addLocalDays(-7);
+  const prev7=summary(rows.filter(x=>x.day>=prev7Start&&x.day<=prev7End));
+  $("comparison-strip").innerHTML=[
+    '<div class="comparison"><span>Today vs yesterday</span><b class="'+(t.profit>=y.profit?"positive":"negative")+'">'+deltaText(t.profit,y.profit)+' profit</b><small>'+money(t.profit,currency)+' today</small></div>',
+    '<div class="comparison"><span>Today vs same weekday last week</span><b class="'+(t.net>=lw.net?"positive":"negative")+'">'+deltaText(t.net,lw.net)+' revenue</b><small>'+money(t.net,currency)+' today</small></div>',
+    '<div class="comparison"><span>Last 7 vs previous 7</span><b class="'+(curr7.profit>=prev7.profit?"positive":"negative")+'">'+deltaText(curr7.profit,prev7.profit)+' profit</b><small>'+deltaText(curr7.net,prev7.net)+' revenue</small></div>'
+  ].join("");
+}
+
+const metricInfo={
+  "Net revenue":{formula:"Gross sales − discounts − refunds + shipping revenue.",sources:["Shopify orders","Shopify refunds","Shipping collected"]},
+  "Ad spend":{formula:"Sum of spend across every connected/imported ad platform.",sources:["Meta Ads","Google/TikTok/etc imports or APIs"]},
+  "Blended MER":{formula:"Shopify net revenue ÷ total ad spend. This does not depend on platform attribution.",sources:["Shopify financial ledger","All advertising platforms"]},
+  "Reported ROAS":{formula:"Platform-reported purchase value ÷ platform spend. Useful directionally, but not treated as financial truth.",sources:["Meta/Google/TikTok reported attribution"]},
+  "Break-even ROAS":{formula:"Net revenue ÷ pre-ad contribution. It estimates the ROAS required for contribution profit to reach zero.",sources:["Shopify revenue","COGS","Fulfillment","Payment fees","Variable costs"]},
+  "AOV":{formula:"Net revenue ÷ orders.",sources:["Shopify orders"]},
+  "True profit":{formula:"Net revenue − COGS − fulfillment − payment fees − variable costs − ad spend − operating expenses.",sources:["Shopify","Ad platforms","Profit Tracker cost rules"]},
+  "Margin":{formula:"True contribution profit ÷ net revenue.",sources:["Profit Tracker contribution ledger"]},
+  "Spend":{formula:"Total advertising spend in the selected period.",sources:["Ad platform ledger"]},
+  "Reported revenue":{formula:"Purchase/conversion value reported by the ad platform.",sources:["Ad platform attribution"]},
+  "Reported CPA":{formula:"Ad spend ÷ platform-reported purchases.",sources:["Ad platform ledger"]},
+  "CPC":{formula:"Ad spend ÷ clicks.",sources:["Ad platform ledger"]},
+  "Orders":{formula:"Count of Shopify orders in the selected period.",sources:["Shopify"]},
+  "Revenue":{formula:"Net Shopify revenue in the selected period.",sources:["Shopify"]},
+  "Blended profit":{formula:"Order pre-ad contribution minus blended share of that day's ad spend.",sources:["Shopify","All ad platforms"]},
+  "COGS":{formula:"Quantity × Shopify variant unit cost or configured override.",sources:["Shopify inventory cost","Profit Tracker override"]},
+  "Payment fees":{formula:"Actual Shopify transaction fees when available. If Shopify does not return a fee, Profit Tracker estimates it from the detected Shopify plan and labels it Estimated.",sources:["Shopify transactions","Detected Shopify plan"]},
+  "Profit / order":{formula:"Total blended contribution profit ÷ order count.",sources:["Profit Tracker order ledger"]}
+};
+function attachMetricExplainers(){
+  document.querySelectorAll(".metric-click").forEach(el=>el.onclick=()=>{
+    const label=el.dataset.metric||"Metric",info=metricInfo[label]||{formula:"Calculated from the live Profit Tracker ledger.",sources:["Profit Tracker"]};
+    $("metric-drawer-title").textContent=label;
+    $("metric-drawer-value").textContent=el.querySelector("b")?.textContent||"";
+    $("metric-drawer-formula").textContent=info.formula;
+    $("metric-drawer-sources").innerHTML='<b>Data sources</b>'+info.sources.map(x=>'<span>'+esc(x)+'</span>').join("");
+    $("metric-drawer").classList.remove("hidden");
+  });
+}
+$("metric-drawer-close").onclick=()=>$("metric-drawer").classList.add("hidden");
+
+function creativeRangeAgg(){
+  const metaMap=new Map((state.creatives||[]).map(x=>[(x.provider||"unknown")+"|"+(x.ad_id||""),x]));
+  const map={};
+  for(const r of (state.creativeDaily||[]).filter(onlySelectedAccount)){
+    const key=(r.provider||"unknown")+"|"+(r.ad_id||"");
+    const meta=metaMap.get(key)||r;
+    if(!map[key]) map[key]={
+      ...meta,provider:r.provider||meta.provider||"unknown",ad_id:r.ad_id||meta.ad_id||"",ad_name:r.ad_name||meta.ad_name||"Unnamed creative",
+      campaign_name:r.campaign_name||meta.campaign_name||"",spend:0,orders:0,revenue:0,pre_ad_contribution:0,profit:0,
+      impressions:0,clicks:0,platform_revenue:0,view_through_orders:0,confidenceWeighted:0,confidenceWeight:0
+    };
+    const x=map[key];
+    x.spend+=n(r.spend);x.orders+=n(r.orders);x.revenue+=n(r.revenue);x.pre_ad_contribution+=n(r.pre_ad_contribution);
+    x.impressions+=n(r.impressions);x.clicks+=n(r.clicks);x.platform_revenue+=n(r.platform_revenue);x.view_through_orders+=n(r.view_through_orders);
+    const w=Math.max(1,n(r.orders));x.confidenceWeighted+=n(r.attribution_confidence)*w;x.confidenceWeight+=w;
+  }
+  const arr=Object.values(map).map(x=>{
+    x.profit=x.pre_ad_contribution-x.spend;
+    x.cpa=x.orders?x.spend/x.orders:0;
+    x.true_roas=x.spend?x.revenue/x.spend:0;
+    x.platform_roas=x.spend?x.platform_revenue/x.spend:0;
+    x.attribution_confidence=x.confidenceWeight?x.confidenceWeighted/x.confidenceWeight:0;
+    const baseline=n(x.store_break_even_cpa||x.break_even_cpa||0);
+    x.break_even_cpa=x.orders?x.pre_ad_contribution/x.orders:baseline;
+    if(x.orders>=5&&x.break_even_cpa>0&&x.cpa<=x.break_even_cpa*.8&&x.profit>0&&x.attribution_confidence>=.6) x.recommendation="scale";
+    else if(x.orders>=3&&x.break_even_cpa>0&&x.cpa<=x.break_even_cpa*1.05&&x.profit>=0) x.recommendation="hold";
+    else if(x.orders===0&&baseline>0&&x.spend>=baseline*2) x.recommendation="kill";
+    else if(x.orders>=3&&x.break_even_cpa>0&&x.cpa>x.break_even_cpa*1.25&&x.spend>=Math.max(baseline*2,x.break_even_cpa*2)) x.recommendation="kill";
+    else x.recommendation="watch";
+    if(!shopifyLedgerReady()){
+      x.recommendation="watch";
+      x.profit=null;
+    }
+    x.data_strength=x.orders>=5&&x.spend>=Math.max(baseline*3,1)?"meaningful":(x.orders>=2||x.spend>=Math.max(baseline*1.5,1)?"developing":"early");
+    x.decision_reason=!shopifyLedgerReady()?"Connect Shopify to verify creative profit, order attribution and break-even economics.":x.data_strength==="early"?"Not enough statistically useful spend/order evidence for a stronger decision yet.":
+      (x.recommendation==="scale"?"5+ orders, CPA at least 20% below break-even, positive profit and adequate attribution confidence.":
+      x.recommendation==="hold"?"3+ orders with CPA at or below break-even and positive contribution profit.":
+      x.recommendation==="kill"?(x.orders===0?"No attributed orders after spending at least 2× break-even CPA.":"CPA is materially above break-even after meaningful spend."):
+      "More data is needed before a stronger decision.");
+    return x;
+  });
+  return arr.sort((a,b)=>b.spend-a.spend);
+}
+function rangeAttributionSummary(){
+  const out={};
+  for(const r of state.attributionDaily||[]){
+    const m=r.model||"unknown";
+    out[m]||={model:m,attributed_orders:0,attributed_revenue:0,confidenceWeighted:0,confidenceWeight:0,meta_orders:0,google_orders:0,tiktok_orders:0,first_party_session_matches:0,view_through_orders:0};
+    const x=out[m],w=Math.max(1,n(r.attributed_orders));
+    x.attributed_orders+=n(r.attributed_orders);x.attributed_revenue+=n(r.attributed_revenue);x.confidenceWeighted+=n(r.avg_confidence)*w;x.confidenceWeight+=w;
+    x.meta_orders+=n(r.meta_orders);x.google_orders+=n(r.google_orders);x.tiktok_orders+=n(r.tiktok_orders);
+    x.first_party_session_matches+=n(r.first_party_session_matches);x.view_through_orders+=n(r.view_through_orders);
+  }
+  Object.values(out).forEach(x=>x.avg_confidence=x.confidenceWeight?x.confidenceWeighted/x.confidenceWeight:0);
+  return out;
+}
+function renderFreshness(){
+  const el=$("freshness-badge");if(!el)return;
+  const f=state.freshness||{},today=localISO(),latest=f.latest_ad_day||null;
+  const updated=f.latest_ad_update_at?new Date(f.latest_ad_update_at):null;
+  const minutes=updated?Math.max(0,Math.round((Date.now()-updated.getTime())/60000)):null;
+  const stale=!latest||latest<today||minutes==null||minutes>90;
+  el.className="freshness-badge "+(stale?"stale":"live");
+  el.innerHTML=stale?'<i class="fa-solid fa-triangle-exclamation"></i> Data stale':('<i class="fa-solid fa-circle"></i> Ads updated '+(minutes<2?"just now":minutes+"m ago"));
+  el.title=latest?"Latest ad day: "+latest:"No ad data synced";
+}
+
+function renderCreatives(currency){
+  renderAdAccountPicker();
+  const arr=creativeRangeAgg();
+  const spend=sum(arr,"spend"),orders=sum(arr,"orders"),revenue=sum(arr,"revenue"),profit=sum(arr,"profit");
+  $("creative-metrics").innerHTML=[
+    metric("Spend",money(spend,currency),arr.length+" creatives in selected range"),
+    metric("Orders",Math.round(orders).toString(),"Shopify-attributed in selected range"),
+    metric("Revenue",money(revenue,currency),"Attributed Shopify revenue in selected range"),
+    metric("Creative profit",shopifyLedgerReady()?money(profit,currency):"—",shopifyLedgerReady()?"Estimated contribution after ad spend":"Requires Shopify sales and costs",shopifyLedgerReady()?(profit>=0?"good":"bad"):""),
+    metric("Margin",shopifyLedgerReady()?pct(revenue?profit/revenue:0):"—","Requires Shopify sales and costs"),
+    metric("CPA",money(orders?spend/orders:0,currency),"Spend ÷ attributed orders")
+  ].join("");
+  $("creative-grid").innerHTML=arr.length?arr.map(x=>{
+    const thumb=x.thumbnail_url||x.media_url||"";
+    const media=thumb?'<img src="'+esc(thumb)+'" loading="lazy" referrerpolicy="no-referrer" alt="">':'<div class="creative-placeholder">'+esc((x.media_type||x.format||"AD").toUpperCase())+'</div>';
+    const strength=x.data_strength||"early";
+    const days=Math.max(1,Math.min(state.range,Math.ceil((Date.now()-new Date(x.first_seen_at||Date.now()).getTime())/86400000)+1));
+    return '<article class="creative-card creative-open" tabindex="0" role="button" aria-label="View detailed analysis for '+esc(x.ad_name||"creative")+'" data-creative-provider="'+esc(x.provider||"unknown")+'" data-creative-ad-id="'+esc(x.ad_id||"")+'">'+
+      '<div class="creative-media">'+media+'<span class="provider">'+providerIcon(x.provider||"unknown")+' '+esc(x.provider||"unknown")+'</span></div>'+
+      '<div class="creative-body"><div class="creative-head"><div><b>'+esc(x.ad_name||"Unnamed creative")+'</b><small>'+esc(x.campaign_name||"")+'</small></div><span class="signal '+esc(x.recommendation||"watch")+'">'+esc(x.recommendation||"watch")+'</span></div>'+
+      '<div class="decision-note"><b>'+esc(strength)+' data</b><span>'+esc(x.decision_reason||"Waiting for enough spend and orders.")+'</span></div>'+
+      '<div class="creative-kpis"><div><span>Spend</span><b>'+money(x.spend,currency)+'</b></div><div><span>Orders</span><b>'+Math.round(n(x.orders))+'</b></div><div><span>Revenue</span><b>'+money(x.revenue,currency)+'</b></div><div><span>CPA</span><b>'+money(x.cpa,currency)+'</b></div><div><span>Break-even CPA</span><b>'+money(x.break_even_cpa||x.store_break_even_cpa,currency)+'</b></div><div><span>True ROAS</span><b>'+n(x.true_roas).toFixed(2)+'×</b></div><div><span>Profit</span><b class="'+(n(x.profit)>=0?"positive":"negative")+'">'+(shopifyLedgerReady()?money(x.profit,currency):"—")+'</b></div><div><span>Confidence</span><b>'+pct(x.attribution_confidence)+'</b></div></div>'+
+      '<div class="creative-tags"><span>Hook: '+esc(x.hook||"Not tagged")+'</span><span>Angle: '+esc(x.angle||"Not tagged")+'</span><span>Format: '+esc(x.format||x.media_type||"Unknown")+'</span><span>'+days+' days in range</span><span>'+n(x.view_through_orders)+' view-through</span></div>'+
+      '</div></article>';
+  }).join(""):'<div class="empty">No creative activity in this date range.</div>';
+
+  const coverage=rangeAttributionSummary();
+  const det=coverage.deterministic||{},blend=coverage.blended||{},modeled=coverage.modeled||{};
+  $("attribution-coverage").innerHTML=[
+    '<div class="coverage"><span>Deterministic orders</span><b>'+n(det.attributed_orders)+'</b><small>'+pct(det.avg_confidence||0)+' avg confidence</small></div>',
+    '<div class="coverage"><span>First-party session matches</span><b>'+n(det.first_party_session_matches)+'</b><small>Selected date range</small></div>',
+    '<div class="coverage"><span>Modeled orders</span><b>'+n(modeled.attributed_orders)+'</b><small>'+pct(modeled.avg_confidence||0)+' avg confidence</small></div>',
+    '<div class="coverage"><span>View-through matches</span><b>'+n(blend.view_through_orders||det.view_through_orders)+'</b><small>Selected date range</small></div>',
+    '<div class="coverage"><span>Blended coverage</span><b>'+n(blend.attributed_orders)+'</b><small>'+money(blend.attributed_revenue||0,currency)+' mapped in range</small></div>'
+  ].join("");
+}
+
+function openCreativeDetail(provider,adId){
+  const ad=creativeRangeAgg().find(x=>String(x.provider||"unknown")===provider&&String(x.ad_id||"")===adId);
+  if(!ad)return;
+  const c=state.store?.currency||"USD";
+  const rows=(state.creativeDaily||[]).filter(r=>String(r.provider||"unknown")===provider&&String(r.ad_id||"")===adId)
+    .sort((a,b)=>String(a.day||"").localeCompare(String(b.day||"")));
+  const metricCell=(label,value)=>'<div class="creative-detail-kpi"><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></div>';
+  const maxSpend=Math.max(1,...rows.map(r=>n(r.spend)));
+  const daily=rows.length?rows.map(r=>{
+    const day=String(r.day||r.date||"");
+    const spend=n(r.spend),revenue=n(r.revenue);
+    return '<div class="creative-detail-day"><span>'+esc(day.slice(5)||day)+'</span><div class="creative-detail-track"><div style="width:'+Math.max(0,Math.min(100,spend/maxSpend*100))+'%"></div></div><small>'+money(spend,c)+' spent · '+money(revenue,c)+' attributed</small></div>';
+  }).join(""):'<p class="muted">No historical creative-level records are available yet.</p>';
+  let modal=$("creative-detail-modal");
+  if(!modal){
+    modal=document.createElement("div");modal.id="creative-detail-modal";modal.className="creative-detail-overlay";
+    modal.setAttribute("role","dialog");modal.setAttribute("aria-modal","true");modal.setAttribute("aria-label","Creative performance details");
+    document.body.appendChild(modal);
+    modal.addEventListener("click",e=>{if(e.target===modal||e.target.closest("[data-close-creative]"))modal.remove()});
+  }
+  modal.innerHTML='<div class="creative-detail-panel"><div class="creative-detail-header"><div><small>'+esc(provider.toUpperCase())+' · AD '+esc(adId)+'</small><h2>'+esc(ad.ad_name||"Creative analysis")+'</h2><p>'+esc(ad.campaign_name||"")+'</p></div><button type="button" class="secondary" data-close-creative aria-label="Close creative details">Close ×</button></div>'+
+    '<div class="creative-detail-kpis">'+
+      metricCell("Ad spend",money(ad.spend,c))+metricCell("Attributed revenue",money(ad.revenue,c))+
+      metricCell("Estimated contribution profit",shopifyLedgerReady()?money(ad.profit,c):"—")+metricCell("CPA",ad.orders?money(ad.cpa,c):"—")+
+      metricCell("Attributed orders",String(Math.round(n(ad.orders))))+metricCell("ROAS",n(ad.true_roas).toFixed(2)+"×")+
+      metricCell("Impressions",Math.round(n(ad.impressions)).toLocaleString())+metricCell("CTR",(n(ad.impressions)?n(ad.clicks)/n(ad.impressions)*100:0).toFixed(2)+"%")+
+    '</div><section><h3>Daily ad spend</h3><p class="muted">Financial attribution is an estimate. Platform metrics may differ from Shopify orders.</p>'+daily+'</section>'+
+    '<section><h3>Creative analysis roadmap</h3><p class="muted">Video retention, hook rate, 25–100% completion, fatigue trends, audience breakdowns, creative comparisons, and richer per-ad insights will appear after the corresponding TikTok or Meta reporting fields are connected.</p></section></div>';
+  const close=modal.querySelector("[data-close-creative]");
+  close?.focus();
+}
+document.addEventListener("click",e=>{
+  const card=e.target.closest?.(".creative-open");
+  if(card&&!e.target.closest("a,button"))openCreativeDetail(card.dataset.creativeProvider,card.dataset.creativeAdId);
+});
+document.addEventListener("keydown",e=>{
+  if(e.key==="Escape"&&$("creative-detail-modal"))$("creative-detail-modal").remove();
+  if((e.key==="Enter"||e.key===" ")&&e.target.matches?.(".creative-open")){
+    e.preventDefault();openCreativeDetail(e.target.dataset.creativeProvider,e.target.dataset.creativeAdId);
+  }
+});
+function renderCustomers(currency){
+  const rows=state.customerDaily||[],cs=state.customerSummary||{};
+  const newOrders=sum(rows,"new_orders"),retOrders=sum(rows,"returning_orders"),newRev=sum(rows,"new_revenue"),retRev=sum(rows,"returning_revenue"),adSpend=sum(rows,"ad_spend"),newProfit=sum(rows,"new_customer_profit");
+  const newCpa=newOrders?adSpend/newOrders:0,newRoas=adSpend?newRev/adSpend:0,newMargin=newRev?newProfit/newRev:0;
+  $("customer-metrics").innerHTML=[
+    metric("New customer CPA",money(newCpa,currency),"All spend ÷ new orders"),
+    metric("Returning revenue",money(retRev,currency),retOrders+" returning orders"),
+    metric("New customer profit",money(newProfit,currency),"After acquisition spend",newProfit>=0?"good":"bad"),
+    metric("Repeat purchase rate",pct(cs.repeat_purchase_rate||0),n(cs.repeat_customers)+" repeat customers"),
+    metric("New customer ROAS",newRoas.toFixed(2)+"×","New-customer revenue ÷ ad spend"),
+    metric("New customer margin",pct(newMargin),"After acquisition spend")
+  ].join("");
+  $("new-customer-panel").innerHTML='<div class="customer-big">'+money(newProfit,currency)+'</div><p class="muted">New-customer contribution profit after all advertising spend.</p><div class="mini-grid"><div class="mini-stat"><span>New orders</span><b>'+newOrders+'</b></div><div class="mini-stat"><span>CPA</span><b>'+money(newCpa,currency)+'</b></div><div class="mini-stat"><span>Revenue</span><b>'+money(newRev,currency)+'</b></div><div class="mini-stat"><span>ROAS</span><b>'+newRoas.toFixed(2)+'×</b></div></div>';
+  $("returning-customer-panel").innerHTML='<div class="customer-big">'+money(retRev,currency)+'</div><p class="muted">Revenue generated by customers after their first order.</p><div class="mini-grid"><div class="mini-stat"><span>Returning orders</span><b>'+retOrders+'</b></div><div class="mini-stat"><span>Repeat rate</span><b>'+pct(cs.repeat_purchase_rate||0)+'</b></div><div class="mini-stat"><span>Avg LTV</span><b>'+money(cs.avg_customer_ltv||0,currency)+'</b></div><div class="mini-stat"><span>Orders/customer</span><b>'+n(cs.avg_orders_per_customer).toFixed(2)+'</b></div></div>';
+  $("customer-table").innerHTML='<table><thead><tr><th>Date</th><th>New orders</th><th>Returning orders</th><th>New revenue</th><th>Returning revenue</th><th>New CPA</th><th>New profit</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.day)+'</td><td>'+x.new_orders+'</td><td>'+x.returning_orders+'</td><td>'+money(x.new_revenue,currency)+'</td><td>'+money(x.returning_revenue,currency)+'</td><td>'+money(x.blended_new_customer_cpa,currency)+'</td><td class="'+(n(x.new_customer_profit)>=0?"positive":"negative")+'">'+money(x.new_customer_profit,currency)+'</td></tr>').join("")+'</tbody></table>';
+}
+
+function renderSubscriptions(currency){
+  const ss=state.subscriptionSummary||{},arr=state.subscriptions||[];
+  const statusMap=Object.fromEntries((state.subscriptionStatuses||[]).map(x=>[x.subscription_contract_id,x]));
+  const confirmedStatuses=(state.subscriptionStatuses||[]).filter(x=>x.status_confirmed);
+  const confirmedChurn=confirmedStatuses.filter(x=>["CANCELLED","EXPIRED","FAILED"].includes(String(x.status||"").toUpperCase())).length;
+  const churnRate=confirmedStatuses.length?confirmedChurn/confirmedStatuses.length:n(ss.churn_rate||0);
+  $("subscription-metrics").innerHTML=[
+    metric("Subscriptions",String(n(ss.subscriptions)),"Detected Shopify selling-plan cohorts"),
+    metric("Rebill revenue",money(ss.rebill_revenue||0,currency),"Revenue after first order"),
+    metric("Churn",pct(churnRate),confirmedStatuses.length?"Confirmed provider status":"Inferred until provider status is available"),
+    metric("LTV",money(ss.avg_ltv||0,currency),"Average subscription revenue"),
+    metric("30-day profit",money(ss.avg_contribution_30d||0,currency),"Average cohort contribution"),
+    metric("CAC payback",ss.avg_cac_payback_days==null?"—":Math.round(n(ss.avg_cac_payback_days))+" days","Average payback")
+  ].join("");
+  $("subscriptions-body").innerHTML=arr.length?arr.map(x=>{
+    const st=statusMap[x.subscription_contract_id];
+    const label=st?.status||x.current_status||"Inferred active";
+    const confirmed=Boolean(st?.status_confirmed);
+    return '<tr><td><b>'+esc(String(x.subscription_contract_id).split("|").slice(-1)[0])+'</b><small>'+new Date(x.first_order_at).toLocaleDateString()+'</small></td>'+
+      '<td><span class="status-badge '+(confirmed?"good":"")+'">'+esc(label)+'</span><small>'+(confirmed?"Confirmed":"Inferred")+'</small></td>'+
+      '<td>'+x.orders+'</td><td>'+x.rebill_orders+'</td><td>'+money(x.first_order_profit,currency)+'</td><td>'+money(x.rebill_revenue,currency)+'</td><td>'+money(x.ltv_revenue,currency)+'</td><td>'+money(x.contribution_30d,currency)+'</td><td>'+money(x.contribution_60d,currency)+'</td><td>'+money(x.contribution_90d,currency)+'</td><td>'+(x.cac_payback_days==null?"—":x.cac_payback_days+"d")+'</td></tr>';
+  }).join(""):'<tr><td colspan="11" class="empty">Sync Shopify to detect subscription orders and rebills.</td></tr>';
+}
+
+function cohortHeatmap(rows,labelKey,prefix,currency){
+  if(!rows.length)return '<div class="empty">More subscription history is needed for a cohort heatmap.</div>';
+  const cohorts=[...new Set(rows.map(x=>x[labelKey]))];
+  const maxPeriod=Math.min(8,Math.max(...rows.map(x=>n(x.period_index))));
+  const maxAbs=Math.max(1,...rows.map(x=>Math.abs(n(x.contribution))));
+  let html='<table class="cohort-table"><thead><tr><th>Cohort</th>';
+  for(let p=0;p<=maxPeriod;p++)html+='<th>'+prefix+p+'</th>';
+  html+='</tr></thead><tbody>';
+  for(const cohort of cohorts){
+    html+='<tr><td><b>'+esc(new Date(cohort+"T12:00:00").toLocaleDateString("en-US",{month:"short",day:labelKey==="cohort_week"?"numeric":undefined,year:"2-digit"}))+'</b></td>';
+    for(let p=0;p<=maxPeriod;p++){
+      const x=rows.find(r=>r[labelKey]===cohort&&n(r.period_index)===p);
+      if(!x){html+='<td class="cohort-empty">—</td>';continue}
+      const v=n(x.contribution),intensity=Math.min(.85,Math.abs(v)/maxAbs*.75+.1);
+      const bg=v>=0?'rgba(88,213,139,'+intensity+')':'rgba(255,111,119,'+intensity+')';
+      html+='<td style="background:'+bg+'" title="'+money(v,currency)+' contribution"><b>'+money(v,currency)+'</b><small>'+x.active_subscriptions+' subs</small></td>';
+    }
+    html+='</tr>';
+  }
+  return html+'</tbody></table>';
+}
+function renderCohorts(currency){
+  if($("cohort-monthly"))$("cohort-monthly").innerHTML=cohortHeatmap(state.cohortMonthly||[],"cohort_month","M",currency);
+  if($("cohort-weekly"))$("cohort-weekly").innerHTML=cohortHeatmap(state.cohortWeekly||[],"cohort_week","W",currency);
+}
+
+function renderTrend(){
+  const rows=[...state.daily].sort((a,b)=>a.day.localeCompare(b.day)),max=Math.max(1,...rows.map(x=>Math.max(n(x.net_revenue),Math.abs(n(x.contribution_profit)),n(x.ad_spend))));
+  $("trend-chart").innerHTML=rows.length?rows.map(x=>{
+    const label=new Date(x.day+"T12:00:00").toLocaleDateString("en-US",{weekday:"short"});
+    return '<div class="chart-day"><div class="chart-bars"><i class="rev" title="Revenue '+money(x.net_revenue)+'" style="height:'+Math.max(2,n(x.net_revenue)/max*100)+'%"></i><i class="prof '+(n(x.contribution_profit)<0?"neg":"")+'" title="Profit '+money(x.contribution_profit)+'" style="height:'+Math.max(2,Math.abs(n(x.contribution_profit))/max*100)+'%"></i><i class="spend" title="Ad spend '+money(x.ad_spend)+'" style="height:'+Math.max(2,n(x.ad_spend)/max*100)+'%"></i></div><small>'+label+'</small></div>'
+  }).join(""):'<div class="empty">Sync Shopify and ads to see the profit trend.</div>';
+}
+
+function sparkline(values){
+  const vals=values.map(n).filter(Number.isFinite);
+  if(vals.length<2)return '<div class="spark-empty">Not enough data</div>';
+  const w=220,h=64,p=5,min=Math.min(...vals),max=Math.max(...vals),range=max-min||1;
+  const pts=vals.map((v,i)=>((i/(vals.length-1))*(w-p*2)+p).toFixed(1)+','+(h-p-((v-min)/range)*(h-p*2)).toFixed(1)).join(' ');
+  return '<svg viewBox="0 0 '+w+' '+h+'" role="img"><polyline points="'+pts+'" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+}
+function renderTrendMetrics(currency){
+  const rows=[...state.daily].sort((a,b)=>a.day.localeCompare(b.day));
+  const series={
+    cpa:rows.map(x=>n(x.orders)>0?n(x.ad_spend)/n(x.orders):0),
+    mer:rows.map(x=>n(x.ad_spend)>0?n(x.net_revenue)/n(x.ad_spend):0),
+    margin:rows.map(x=>n(x.net_revenue)>0?n(x.contribution_profit)/n(x.net_revenue):0),
+    aov:rows.map(x=>n(x.orders)>0?n(x.net_revenue)/n(x.orders):0),
+    becpa:rows.map(x=>n(x.orders)>0?n(x.pre_ad_contribution)/n(x.orders):0)
+  };
+  const last=a=>a.length?a[a.length-1]:0;
+  if($("trend-cpa")){$("trend-cpa").innerHTML=sparkline(series.cpa);$("trend-cpa-value").textContent=money(last(series.cpa),currency)}
+  if($("trend-mer")){$("trend-mer").innerHTML=sparkline(series.mer);$("trend-mer-value").textContent=last(series.mer).toFixed(2)+"×"}
+  if($("trend-margin")){$("trend-margin").innerHTML=sparkline(series.margin);$("trend-margin-value").textContent=pct(last(series.margin))}
+  if($("trend-aov")){$("trend-aov").innerHTML=sparkline(series.aov);$("trend-aov-value").textContent=money(last(series.aov),currency)}
+  if($("trend-becpa")){$("trend-becpa").innerHTML=sparkline(series.becpa);$("trend-becpa-value").textContent=money(last(series.becpa),currency)}
+}
+
+function renderAlerts(s){
+  const alerts=[];
+  const latestAuto=(state.anomalyAlerts||[]).slice(0,3);
+  latestAuto.forEach(a=>{
+    const type=String(a.alert_type||"");
+    const map={
+      profit_drop:["bad","Profit dropped abnormally","Contribution profit fell well below its recent 7-day baseline."],
+      spend_spike_unprofitable:["bad","Spend spiked while profit was negative","Ad spend jumped above its recent baseline without profitable contribution."],
+      cpa_spike:["warn","CPA spiked","CPA is materially above its recent 7-day average."],
+      mer_drop:["warn","MER dropped","Blended MER fell materially below its recent baseline."]
+    };
+    if(map[type])alerts.push(map[type]);
+  });
+  if(!state.orders.length)alerts.push(["warn","Shopify order data is missing","Connect and sync Shopify so Profit Tracker can calculate real revenue and COGS."]);
+  if(!state.ads.length){
+    const latest=state.freshness?.latest_ad_day;
+    alerts.push(["warn",latest?"No recent advertising data":"No advertising data available",latest?"Latest imported ad activity was "+latest+". Verify the Meta ad account selected in Settings and refresh the sync.":"Connect a reporting account, then run its first sync."]);
+  }
+  if(state.ads.length && !state.orders.length)alerts.push(["warn","Ad spend imported, profit not ready","Advertising spend can be shown now, but Shopify orders and costs are still missing."]);
+  if(s.profit<0)alerts.push(["bad","You are below contribution break-even","Selected-period contribution profit is "+money(s.profit)+"."]);
+  else if(s.margin>0.25)alerts.push(["good","Healthy contribution margin",pct(s.margin)+" remains after product, operating and ad costs."]);
+  if(s.adSpend&&s.mer<s.breakEvenRoas)alerts.push(["bad","Blended MER is below break-even",s.mer.toFixed(2)+"× MER vs "+s.breakEvenRoas.toFixed(2)+"× break-even ROAS."]);
+  else if(s.adSpend)alerts.push(["good","Blended advertising is above break-even",s.mer.toFixed(2)+"× MER vs "+s.breakEvenRoas.toFixed(2)+"× break-even ROAS."]);
+  $("alerts").innerHTML=alerts.slice(0,5).map(a=>'<div class="alert '+a[0]+'"><i></i><div><b>'+esc(a[1])+'</b><p>'+esc(a[2])+'</p></div></div>').join("")||'<div class="empty">No alerts right now.</div>';
+}
+function providerIcon(provider){
+  const p=String(provider||"other").toLowerCase();
+  if(p==="meta"||p==="facebook")return '<i class="fa-brands fa-meta"></i>';
+  if(p==="google")return '<i class="fa-brands fa-google"></i>';
+  if(p==="tiktok")return '<i class="fa-brands fa-tiktok"></i>';
+  if(p==="shopify")return '<i class="fa-brands fa-shopify"></i>';
+  if(p==="microsoft")return '<i class="fa-brands fa-microsoft"></i>';
+  if(p==="reddit")return '<i class="fa-brands fa-reddit-alien"></i>';
+  if(p==="x"||p==="twitter")return '<i class="fa-brands fa-x-twitter"></i>';
+  if(p==="pinterest")return '<i class="fa-brands fa-pinterest"></i>';
+  if(p==="amazon")return '<i class="fa-brands fa-amazon"></i>';
+  return '<i class="fa-solid fa-bullhorn"></i>';
+}
+function platformAgg(){
+  const map={};
+  state.ads.forEach(a=>{const p=a.provider||"other";map[p]||={provider:p,spend:0,revenue:0,purchases:0,impressions:0,clicks:0};map[p].spend+=n(a.spend);map[p].revenue+=n(a.purchase_value);map[p].purchases+=n(a.purchases);map[p].impressions+=n(a.impressions);map[p].clicks+=n(a.clicks)});
+  return Object.values(map).sort((a,b)=>b.spend-a.spend);
+}
+function renderPlatforms(){
+  const arr=platformAgg();
+  $("platform-cards").innerHTML=arr.length?arr.map(p=>'<div class="platform-card"><div class="platform-title"><b class="provider-name">'+providerIcon(p.provider)+' '+esc(p.provider)+'</b><span>'+money(p.spend)+' spend</span></div><div class="platform-value">'+(p.spend?p.revenue/p.spend:0).toFixed(2)+'×</div><div class="platform-sub"><span>reported ROAS</span><span>'+Math.round(p.purchases)+' purchases</span></div></div>').join(""):'<div class="empty">No ad platforms connected yet.</div>';
+}
+
+function adAccountsForCurrentRange(){
+  const accounts=new Map();
+  for(const a of state.ads||[]){
+    if(!a.account_id)continue;
+    const key=String(a.provider||"other")+"|"+String(a.account_id);
+    if(!accounts.has(key))accounts.set(key,{key,provider:String(a.provider||"other"),account_id:String(a.account_id),account_name:String(a.account_name||a.account_id),spend:0});
+    accounts.get(key).spend+=n(a.spend);
+  }
+  const activeMeta=state.integrations.find(x=>x.provider==="meta"&&x.status==="connected");
+  if(activeMeta?.external_account_id){
+    const key="meta|"+activeMeta.external_account_id;
+    if(!accounts.has(key))accounts.set(key,{key,provider:"meta",account_id:activeMeta.external_account_id,
+      account_name:activeMeta.metadata?.account_name||"Selected Meta account (no data in range)",spend:0});
+  }
+  const preferred=activeMeta?.external_account_id?"meta|"+activeMeta.external_account_id:null;
+  return [...accounts.values()].sort((a,b)=>a.key===preferred?-1:b.key===preferred?1:b.spend-a.spend);
+}
+function renderAdAccountPicker(){
+  const select=$("ad-account-filter");if(!select)return;
+  const accounts=adAccountsForCurrentRange();
+  // Never silently mix two different ad accounts in Ads or Creative Intelligence.
+  if(!accounts.some(a=>a.key===state.adAccount)){
+    const meta=state.integrations.find(x=>x.provider==="meta"&&x.status==="connected");
+    const preferred=meta?.external_account_id?"meta|"+meta.external_account_id:"";
+    state.adAccount=accounts.find(a=>a.key===preferred)?.key||accounts[0]?.key||"";
+  }
+  select.innerHTML=accounts.length?accounts.map(a=>
+    '<option value="'+esc(a.key)+'">'+esc(a.provider.toUpperCase()+' · '+a.account_name+' ('+a.account_id+')')+'</option>'
+  ).join(""):'<option value="">No accounts with data in this range</option>';
+  select.value=state.adAccount;
+  select.disabled=accounts.length===0;
+  select.onchange=()=>{
+    state.adAccount=select.value;
+    state.provider="all";
+    renderAds();
+    renderCreatives(state.store?.currency||"USD");
+  };
+  if($("creative-account-notice")){
+    const selected=accounts.find(a=>a.key===state.adAccount);
+    $("creative-account-notice").textContent=selected?
+      'Creative insights: '+selected.provider.toUpperCase()+' · '+selected.account_name+' · '+selected.account_id:
+      'No advertising account data is available in this period.';
+  }
+}
+function onlySelectedAccount(row){
+  return Boolean(state.adAccount) &&
+    String(row.provider||"other")+"|"+String(row.account_id||"")===state.adAccount;
+}
+function adAgg(){
+  const map={};
+  state.ads.filter(onlySelectedAccount).forEach(a=>{const key=(a.provider||"other")+"|"+(a.account_id||"")+"|"+(a.ad_id||a.campaign_id||a.ad_name);map[key]||={provider:a.provider||"other",account_id:a.account_id||"",ad_name:a.ad_name||"Unnamed ad",campaign_name:a.campaign_name||"",spend:0,revenue:0,purchases:0,impressions:0,clicks:0};const x=map[key];x.spend+=n(a.spend);x.revenue+=n(a.purchase_value);x.purchases+=n(a.purchases);x.impressions+=n(a.impressions);x.clicks+=n(a.clicks)});
+  return Object.values(map).sort((a,b)=>b.spend-a.spend);
+}
+function signal(roas){return roas>=3?"scale":roas>=2?"hold":roas>=1.5?"watch":"kill"}
+function renderTopAds(){
+  const arr=creativeRangeAgg().filter(x=>n(x.spend)>0).slice(0,8);
+  if(arr.length){
+    $("top-ads-body").innerHTML=arr.map(a=>'<tr><td><b>'+esc(a.ad_name)+'</b><small>'+esc(a.data_strength||"early")+' data</small></td><td><span class="provider">'+providerIcon(a.provider)+' '+esc(a.provider)+'</span></td><td>'+money(a.spend)+'</td><td>'+money(a.revenue)+'</td><td>'+n(a.true_roas).toFixed(2)+'×</td><td>'+Math.round(n(a.orders))+'</td><td><span class="signal '+esc(a.recommendation||"watch")+'" title="'+esc(a.decision_reason||"")+'">'+esc(a.recommendation||"watch")+'</span></td></tr>').join("");
+  }else $("top-ads-body").innerHTML='<tr><td colspan="7" class="empty">No ad activity in this date range.</td></tr>';
+}
+function renderProfit(s,c){
+  const ready=shopifyLedgerReady();
+  $("profit-metrics").innerHTML=[metric("Gross sales",ready?money(s.gross,c):"—"),metric("Net revenue",ready?money(s.net,c):"—"),metric("Pre-ad contribution",ready?money(s.preAd,c):"—"),metric("Ad spend",money(s.adSpend,c)),metric("Profit",ready?money(s.profit,c):"—",ready?"Estimated contribution":"Requires Shopify orders",ready?(s.profit>=0?"good":"bad"):""),metric("Margin",ready?pct(s.margin):"—")].join("");
+  const rows=[["Gross sales",s.gross,"plus"],["Discounts",-sum(state.daily,"discounts"),"minus"],["Refunds",-s.refunds,"minus"],["COGS",-s.cogs,"minus"],["Fulfillment",-s.fulfillment,"minus"],["Payment fees",-s.fees,"minus"],["Variable costs",-s.variable,"minus"],["Ad spend",-s.adSpend,"minus"],["Operating expenses",-s.expenses,"minus"],["True contribution profit",s.profit,"total"]];
+  const max=Math.max(1,s.gross);
+  $("waterfall").innerHTML=!ready?'<div class="empty">Advertising spend has imported. Connect and sync Shopify before viewing a profit waterfall.</div>':rows.map(r=>'<div class="water-row '+r[2]+'"><span>'+esc(r[0])+'</span><div class="water-track"><i style="width:'+Math.min(100,Math.abs(r[1])/max*100)+'%"></i></div><b>'+(r[1]<0?"−":"")+money(Math.abs(r[1]),c)+'</b></div>').join("");
+}
+
+function renderAds(){
+  renderAdAccountPicker();
+  const providers=["all",...new Set(state.ads.filter(onlySelectedAccount).map(a=>a.provider||"other"))];
+  $("platform-filter").innerHTML=providers.map(p=>'<button data-provider="'+esc(p)+'" class="'+(state.provider===p?"active":"")+'">'+esc(p)+'</button>').join("");
+  $("platform-filter").querySelectorAll("button").forEach(b=>b.onclick=()=>{state.provider=b.dataset.provider;renderAds()});
+  const arr=adAgg().filter(a=>state.provider==="all"||a.provider===state.provider);
+  const spend=arr.reduce((s,a)=>s+a.spend,0),rev=arr.reduce((s,a)=>s+a.revenue,0),p=arr.reduce((s,a)=>s+a.purchases,0),clicks=arr.reduce((s,a)=>s+a.clicks,0);
+  $("ads-metrics").innerHTML=[metric("Spend",money(spend)),metric("Meta/TikTok reported revenue",money(rev),"Platform attribution, not store sales"),metric("Reported ROAS",spend?(rev/spend).toFixed(2)+"×":"—","Only purchases attributed by this ad platform"),metric("Reported purchases",Math.round(p).toString()),metric("Reported CPA",p?money(spend/p):"—"),metric("CPC",clicks?money(spend/clicks):"—")].join("");
+  $("ads-body").innerHTML=arr.map(a=>{const r=a.spend?a.revenue/a.spend:0;return '<tr><td><b>'+esc(a.ad_name)+'</b></td><td><span class="provider">'+esc(a.provider)+'</span></td><td>'+esc(a.campaign_name)+'</td><td>'+money(a.spend)+'</td><td>'+Math.round(a.purchases)+'</td><td>'+money(a.revenue)+'</td><td>'+r.toFixed(2)+'×</td><td>'+money(a.purchases?a.spend/a.purchases:0)+'</td></tr>'}).join("")||'<tr><td colspan="8" class="empty">No matching ads.</td></tr>';
+}
+
+function renderOrders(c){
+  const arr=state.orders;
+  const rev=sum(arr,"net_revenue"),profit=sum(arr,"blended_contribution_profit"),fees=sum(arr,"payment_fees"),cogs=sum(arr,"cogs");
+  $("orders-metrics").innerHTML=[metric("Orders",arr.length.toString()),metric("Revenue",money(rev,c)),metric("Blended profit",money(profit,c),"",profit>=0?"good":"bad"),metric("COGS",money(cogs,c)),metric("Payment fees",money(fees,c)),metric("Profit / order",money(arr.length?profit/arr.length:0,c))].join("");
+  $("orders-body").innerHTML=arr.map(o=>'<tr><td><b>'+esc(o.order_name)+'</b></td><td>'+new Date(o.created_at).toLocaleString()+'</td><td>'+money(o.net_revenue,c)+'</td><td>'+money(o.cogs,c)+'</td><td>'+money(o.fulfillment_cost,c)+'</td><td>'+money(o.payment_fees,c)+'<small>'+(o.payment_fee_estimated?"Estimated from "+esc(state.store?.shopify_plan||"Shopify")+" plan":"Actual Shopify fee")+'</small></td><td>'+money(o.blended_ad_cost,c)+'</td><td class="'+(n(o.blended_contribution_profit)>=0?"positive":"negative")+'"><b>'+money(o.blended_contribution_profit,c)+'</b></td></tr>').join("")||'<tr><td colspan="8" class="empty">No Shopify orders synced.</td></tr>';
+}
+
+function renderProducts(c){
+  $("product-grid").innerHTML=state.products.length?state.products.map(p=>'<article class="product-card"><p class="kicker">PRODUCT ECONOMICS</p><h2>'+esc(p.product_title)+'</h2><div class="product-profit">'+money(p.gross_contribution,c)+'</div><small>gross contribution before fulfillment & ads</small><div class="mini-grid"><div class="mini-stat"><span>Revenue</span><b>'+money(p.net_revenue,c)+'</b></div><div class="mini-stat"><span>Orders</span><b>'+p.orders+'</b></div><div class="mini-stat"><span>Break-even CPA*</span><b>'+money(p.break_even_cpa_before_fulfillment,c)+'</b></div><div class="mini-stat"><span>Break-even ROAS*</span><b>'+n(p.break_even_roas_before_fulfillment).toFixed(2)+'×</b></div></div></article>').join(""):'<div class="empty">Sync Shopify to see product economics.</div>';
+}
+
+function renderExpenses(c){
+  $("expense-list").innerHTML=state.expenses.length?state.expenses.map(x=>'<div class="list-row"><div><b>'+esc(x.label)+'</b><small>'+esc(x.day)+' · '+esc(x.category)+'</small></div><b>'+money(x.amount,c)+'</b></div>').join(""):'<div class="empty">No expenses in this date range.</div>';
+}
+
+function renderSettings(){
+  const by={};state.integrations.forEach(x=>by[x.provider]=x);
+  const sh=by.shopify,me=by.meta,go=by.google,tt=by.tiktok;
+  const connected=sh?.status==="connected";
+  const trackerInstalled=Boolean(sh?.metadata?.tracker_installed);
+  const permissionsOk=sh?.metadata?.permissions_ok;
+  const missing=sh?.metadata?.missing_scopes||[];
+  const missingOptional=sh?.metadata?.missing_optional_scopes||[];
+  const grantedScopes=String(sh?.metadata?.scope||"").split(",").map(x=>x.trim()).filter(Boolean);
+  const trackerPermission=grantedScopes.includes("write_themes")||grantedScopes.includes("write_script_tags");
+
+  if($("setup-intro"))$("setup-intro").classList.toggle("hidden",connected);
+  if($("shopify-connected-summary"))$("shopify-connected-summary").classList.toggle("hidden",!connected);
+  if($("shopify-card"))$("shopify-card").classList.toggle("hidden",connected&&!state.editingShopify&&!state.addingStore);
+  if($("cancel-shopify-edit"))$("cancel-shopify-edit").classList.toggle("hidden",!connected&&!state.addingStore);
+
+  $("shopify-status").textContent=sh?.status==="needs_credentials"?"Needs API credentials":connected?(permissionsOk===false?"Connected · needs permissions":(permissionsOk===true?(trackerInstalled?"Connected + tracking":"Connected"):"Connected · verify permissions")):"Not connected";
+  $("shopify-status").classList.toggle("good",connected&&permissionsOk===true);
+
+  if(connected){
+    $("connected-store-name").textContent=state.store?.name||"Shopify store";
+    $("connected-store-domain").textContent=state.store?.shop_domain||sh.external_account_id||"";
+    $("connected-store-plan").textContent=state.store?.shopify_plan||"Detected on next sync";
+    const rate=n(state.store?.estimated_card_rate);
+    const flat=n(state.store?.estimated_card_flat_fee);
+    $("connected-store-fees").textContent=rate?(pct(rate)+" + "+money(flat)):"Actual Shopify fees";
+    $("connected-store-sync").textContent=sh.last_sync_at?new Date(sh.last_sync_at).toLocaleString():"Not synced yet";
+    $("connected-store-tracker").textContent=trackerInstalled?"Installed":"Not installed";
+
+    const warning=$("shopify-permission-warning");
+    if(permissionsOk!==true||sh.last_error){
+      warning.classList.remove("hidden");
+      const unverified=permissionsOk==null&&!sh.last_error;
+      const detail=missing.length?("Missing required: "+missing.join(", ")):(sh.last_error||(unverified?"Permissions have not been verified yet.":"Shopify permissions need attention."));
+      warning.innerHTML='<i class="fa-solid fa-triangle-exclamation"></i><div><b>'+(unverified?"Verify Shopify permissions":"Connection needs permissions")+'</b><span>'+esc(detail)+'</span><small><strong>Do this once:</strong> Shopify Dev Dashboard → Apps → Profit Tracker → Versions → Create version → add <code>read_orders</code>, <code>read_products</code>, <code>read_customers</code>, <code>read_all_orders</code>, <code>write_themes</code> → Release. Then click <b>Re-check permissions</b> here.</small></div>';
+    }else warning.classList.add("hidden");
+  }
+
+  if($("install-tracker")){
+    const btn=$("install-tracker");
+    btn.innerHTML=trackerInstalled?'<i class="fa-solid fa-check"></i> Tracking installed':(trackerPermission?'<i class="fa-solid fa-crosshairs"></i> Install tracking':'<i class="fa-solid fa-lock"></i> Tracking needs write_themes');
+    btn.disabled=trackerInstalled||(!trackerPermission&&permissionsOk===true);
+    btn.title=!trackerPermission?"Add write_themes to the Shopify app version and release it.":"";
+  }
+
+  const metaMirror=me?.metadata?.sync_mode==="chatgpt_connector";
+  $("meta-status").textContent=me?.status==="needs_credentials"?"Needs API credentials":me?.status==="connected"?(metaMirror?(me.metadata?.automatic?"Auto-sync hourly":"Connector mirror"):"Connected · auto-sync every 15 min"):"Not connected";
+  $("meta-status").classList.toggle("good",me?.status==="connected");
+  if($("sync-meta")){
+    $("sync-meta").disabled=Boolean(metaMirror);
+    $("sync-meta").textContent=metaMirror?"Auto-sync hourly":"Sync Meta now";
+    $("sync-meta").title=metaMirror?"Meta is mirrored from the connected Ads Manager account every hour.":"";
+  }
+  if($("google-status")){$("google-status").textContent=go?"Connected":"Not connected";$("google-status").classList.toggle("good",!!go)}
+  if($("tiktok-status")){$("tiktok-status").textContent=tt?.status==="needs_credentials"?"Needs API credentials":tt?.status==="connected"?"Connected · auto-sync every 15 min":"Not connected";$("tiktok-status").classList.toggle("good",tt?.status==="connected")}
+
+  $("integration-list").innerHTML=state.integrations.length?state.integrations.map(x=>'<div class="integration-row"><div class="integration-name">'+providerIcon(x.provider)+'<div><b>'+esc(x.provider)+'</b><small>'+(x.metadata?.sync_mode==="chatgpt_connector"?"Hourly connector sync · ":"")+(x.last_sync_at?"Last synced "+new Date(x.last_sync_at).toLocaleString():x.status==="needs_credentials"?"API credentials required":"Connected · sync not run yet")+(x.last_error?'<br>'+esc(x.last_error):'')+'</small></div></div><span class="status-badge '+(x.last_error||x.status==="needs_credentials"?"":"good")+'">'+(x.status==="needs_credentials"?"Needs keys":x.last_error?"Needs attention":(x.metadata?.automatic?"Auto":"Connected"))+'</span></div>').join(""):'<div class="empty">No API connections yet.</div>';
+}
+function renderHealth(){
+  const shopify=state.integrations.find(x=>x.provider==="shopify");
+  const meta=state.integrations.find(x=>x.provider==="meta");
+  const synced=state.integrations.some(x=>x.last_sync_at);
+  const hardErrors=state.integrations.some(x=>x.last_error||x.status==="needs_credentials");
+  const latest=state.freshness?.latest_ad_day||null;
+  const today=localISO();
+  const adsStale=Boolean(meta)&&(!latest||latest<today);
+  const hasError=hardErrors||adsStale;
+  $("health-dot").classList.toggle("good",synced&&!hasError);
+  $("health-title").textContent=hardErrors?"Connection needs API credentials":adsStale?"Ad data is stale":synced?"Data syncing":shopify?.status==="connected"?"Shopify connected":"Setup incomplete";
+  const last=state.integrations.map(x=>x.last_sync_at).filter(Boolean).sort().pop();
+  $("health-sub").textContent=adsStale?(latest?"Last recorded ad activity: "+latest+" · check selected ad account":"No recent ads have been imported"):hardErrors?"Open Settings to repair":last?"Last sync "+new Date(last).toLocaleString():shopify?"Run your first sync":"Connect Shopify + ads";
+}
+$("shopify-form").onsubmit=async e=>{
+  e.preventDefault();
+  const form=e.target;
+  const submit=form.querySelector('button[type="submit"]');
+  if(submit?.disabled)return;
+  const originalLabel=submit?.textContent||"Connect Shopify";
+  if(submit){submit.disabled=true;submit.textContent="Verifying Shopify installation…"}
+  const payload=Object.fromEntries(new FormData(form));
+  if(state.addingStore){payload.new_store=true;payload.store_id=null}
+  try{
+    const j=await invoke("saveShopify",payload);
+    if(j.store_id){localStorage.setItem("pt_store_id",j.store_id)}
+    state.addingStore=false;state.editingShopify=false;
+    toast(j.message,j.permissions_ok===false?"bad":"good");
+    await loadAll(j.store_id||state.store?.id);
+    if(j.permissions_ok){
+      try{
+        const synced=await invoke("syncShopify");
+        toast(synced.message||"Shopify orders imported");
+        await loadAll(j.store_id||state.store?.id);
+      }catch(syncError){
+        toast("Shopify connected but the first order import failed: "+(syncError.message||syncError),"bad");
+      }
+    }
+  }catch(err){
+    const msg=isNetworkFailure(err)?"Couldn't reach the Shopify connection API. Refresh and retry. If the issue continues, inspect the Supabase Edge Function response.":(err.message||String(err));
+    toast(msg,"bad");
+    if($("shopify-connect-message")){$("shopify-connect-message").textContent=msg;$("shopify-connect-message").classList.remove("hidden")}
+  }finally{if(submit){submit.disabled=false;submit.textContent=originalLabel}}
+};
+if($("repair-shopify"))$("repair-shopify").onclick=async()=>{
+  const btn=$("repair-shopify"),old=btn.innerHTML;btn.disabled=true;btn.innerHTML='<i class="fa-solid fa-spinner fa-spin"></i> Checking…';
+  try{
+    const r=await invoke("repairShopify");
+    toast(r.message,r.permissions_ok?"good":"bad");
+    await loadAll(state.store?.id);
+  }catch(err){toast(err.message,"bad")}
+  finally{btn.disabled=false;btn.innerHTML=old}
+};
+if($("edit-shopify"))$("edit-shopify").onclick=()=>{
+  state.editingShopify=true;state.addingStore=false;
+  $("shopify-card").classList.remove("hidden");
+  const form=$("shopify-form");
+  form.elements.namedItem("shop_domain").value=state.store?.shop_domain||"";
+  form.elements.namedItem("client_id").value=(state.integrations.find(x=>x.provider==="shopify")?.metadata?.client_id)||"";
+  form.elements.namedItem("client_secret").value="";
+  form.elements.namedItem("access_token").value="";
+  $("shopify-card").scrollIntoView({behavior:"smooth",block:"start"});
+};
+if($("add-store"))$("add-store").onclick=()=>{
+  state.addingStore=true;state.editingShopify=true;
+  $("shopify-card").classList.remove("hidden");
+  $("shopify-form").reset();
+  $("shopify-status").textContent="New store";
+  $("shopify-card").scrollIntoView({behavior:"smooth",block:"start"});
+};
+if($("cancel-shopify-edit"))$("cancel-shopify-edit").onclick=()=>{
+  state.addingStore=false;state.editingShopify=false;
+  renderSettings();
+};
+$("meta-form").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{const j=await invoke("saveMeta",Object.fromEntries(f));toast(j.message);await loadAll()}catch(err){toast(err.message,"bad")}};
+if($("google-form"))$("google-form").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{const j=await invoke("saveGoogle",Object.fromEntries(f));toast(j.message);await loadAll()}catch(err){toast(err.message,"bad")}};
+if($("tiktok-oauth-form"))$("tiktok-oauth-form").onsubmit=async e=>{
+  e.preventDefault();
+  const form=e.target,button=form.querySelector('button[type="submit"]');
+  if(button.disabled)return;
+  const payload=Object.fromEntries(new FormData(form));
+  payload.store_id=state.store?.id;
+  if(!payload.store_id)return toast("Select your store before authorizing TikTok","bad");
+  const session=state.session;
+  if(!session?.access_token)return toast("Sign in to Profit Tracker first","bad");
+  button.disabled=true;
+  button.textContent="Starting secure TikTok authorization…";
+  try{
+    const response=await fetch("https://mujnjfllyklnuydoiotj.supabase.co/functions/v1/tiktok-oauth",{
+      method:"POST",
+      headers:{"content-type":"application/json","authorization":"Bearer "+session.access_token,"apikey":SUPABASE_KEY},
+      body:JSON.stringify(payload)
+    });
+    const result=await response.json();
+    if(!response.ok||!result.authorization_url)throw new Error(result.error||"Could not start TikTok authorization");
+    form.elements.namedItem("app_secret").value="";
+    window.location.assign(result.authorization_url);
+  }catch(err){
+    toast(err.message||String(err),"bad");
+    button.disabled=false;button.textContent="Authorize TikTok automatically";
+  }
+};
+if($("tiktok-form"))$("tiktok-form").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{const j=await invoke("saveTikTok",Object.fromEntries(f));toast(j.message);await loadAll()}catch(err){toast(err.message,"bad")}};
+$("sync-shopify").onclick=()=>sync("syncShopify",$("sync-shopify"));
+if($("meta-accounts-refresh"))$("meta-accounts-refresh").onclick=async()=>{
+  const btn=$("meta-accounts-refresh"),old=btn.textContent;
+  btn.disabled=true;btn.textContent="Finding ad accounts…";
+  try{
+    const result=await invoke("listMetaAccounts");
+    const options=$("meta-account-options");
+    options.innerHTML=(result.accounts||[]).map(a=>
+      '<option value="'+esc(a.id)+'">'+esc(a.name)+' ('+esc(a.id)+') · '+esc(a.currency)+'</option>'
+    ).join("");
+    if(!result.accounts?.length)throw new Error("This Meta token has no accessible ad accounts. Assign the ad account to the system user in Business Settings.");
+    if(result.accounts.some(a=>a.id===result.current_account_id))options.value=result.current_account_id;
+    $("meta-account-picker").classList.remove("hidden");
+    $("meta-account-message").textContent="Currently selected: "+(result.current_account_id||"Not set")+". Select the account that has your recent campaigns.";
+  }catch(err){toast(err.message||String(err),"bad")}
+  finally{btn.disabled=false;btn.textContent=old}
+};
+if($("meta-account-select"))$("meta-account-select").onclick=async()=>{
+  const btn=$("meta-account-select"),old=btn.textContent;
+  const id=$("meta-account-options").value;
+  if(!id)return toast("Select an account first","bad");
+  btn.disabled=true;btn.textContent="Updating connection…";
+  try{
+    const result=await invoke("selectMetaAccount",{account_id:id});
+    state.adAccount="meta|"+id;
+    $("meta-account-message").textContent=result.message||"Account selected";
+    const synced=await invoke("syncMeta");
+    await loadAll();
+    toast((result.message||"Meta account selected")+" "+(synced.message||"Sync completed"));
+  }catch(err){toast(err.message||String(err),"bad")}
+  finally{btn.disabled=false;btn.textContent=old}
+};
+$("sync-meta").onclick=()=>sync("syncMeta",$("sync-meta"));
+if($("sync-google"))$("sync-google").onclick=()=>sync("syncGoogle",$("sync-google"));
+if($("sync-tiktok"))$("sync-tiktok").onclick=()=>sync("syncTikTok",$("sync-tiktok"));
+$("install-tracker").onclick=async()=>{
+  const shopify=state.integrations.find(x=>x.provider==="shopify");
+  const scopes=String(shopify?.metadata?.scope||"").split(",");
+  if(!scopes.includes("write_themes")&&!scopes.includes("write_script_tags")){
+    return toast("Add write_themes to your Shopify app version, release it, then click Re-check permissions first.","bad");
+  }
+  const btn=$("install-tracker"),old=btn.innerHTML;btn.disabled=true;btn.innerHTML='<i class="fa-solid fa-spinner fa-spin"></i> Installing…';
+  try{const r=await invoke("installTracker");toast(r.message||"Tracker installed");await loadAll()}
+  catch(err){toast(err.message,"bad")}
+  finally{btn.disabled=false;btn.innerHTML=old}
+};
+async function sync(action,btn){const old=btn.textContent;btn.disabled=true;btn.textContent="Syncing…";try{const j=await invoke(action);toast(j.message);await loadAll()}catch(err){toast(err.message,"bad")}finally{btn.disabled=false;btn.textContent=old}}
+
+$("expense-form").onsubmit=async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));try{await invoke("addExpense",f);toast("Expense added");e.target.reset();await loadData();render()}catch(err){toast(err.message,"bad")}};
+$("cost-form").onsubmit=async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));try{await invoke("saveCostRule",f);toast("Cost rule saved");e.target.reset()}catch(err){toast(err.message,"bad")}};
+
+$("import-btn").onclick=async()=>{
+  const file=$("import-file").files[0],provider=$("import-provider").value;if(!file)return toast("Choose a CSV file","bad");
+  try{const rows=parseCSV(await file.text());const j=await invoke("importAds",{provider,rows});toast(j.message);await loadData();render()}catch(err){toast(err.message,"bad")}
+};
+function parseCSV(text){
+  const lines=text.replace(/\r/g,"").split("\n").filter(Boolean);if(lines.length<2)return[];
+  const split=line=>{const out=[];let v="",q=false;for(let i=0;i<line.length;i++){const ch=line[i];if(ch=='"'){if(q&&line[i+1]=='"'){v+='"';i++}else q=!q}else if(ch==","&&!q){out.push(v.trim());v=""}else v+=ch}out.push(v.trim());return out};
+  const h=split(lines[0]).map(x=>x.toLowerCase().replace(/[^a-z0-9]+/g,"_").replace(/^_|_$/g,""));
+  return lines.slice(1).map(line=>{const vals=split(line),o={};h.forEach((k,i)=>o[k]=vals[i]??"");return o});
+}
+
+sb.auth.onAuthStateChange(async(event,session)=>{state.session=session;if(event==="SIGNED_OUT")showAuth(true)});
+let silentRefreshBusy=false,lastNativeAdsSync=0;
+async function silentLiveRefresh(){
+  if(silentRefreshBusy||!state.session||document.visibilityState!=="visible"||!state.store?.id)return;
+  silentRefreshBusy=true;
+  try{
+    const meta=state.integrations.find(x=>x.provider==="meta");
+    const nativeMeta=meta&&meta.metadata?.sync_mode!=="chatgpt_connector";
+    if(nativeMeta&&Date.now()-lastNativeAdsSync>15*60*1000){
+      try{await invoke("syncMeta");lastNativeAdsSync=Date.now()}catch(e){console.warn("Background Meta sync failed",e)}
+    }
+    await loadData();render();
+  }catch(e){console.warn("Live refresh failed",e)}
+  finally{silentRefreshBusy=false}
+}
+setInterval(silentLiveRefresh,60*1000);
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")silentLiveRefresh()});
+boot();
