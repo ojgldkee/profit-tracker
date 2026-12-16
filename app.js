@@ -84,6 +84,7 @@ async function boot(){
 function showAuth(show){
   $("auth-screen").classList.toggle("hidden",!show);
   $("app").classList.toggle("hidden",show);
+  if(!show) paintProfile();
 }
 
 document.querySelectorAll(".auth-tab").forEach(b=>b.onclick=()=>{
@@ -244,7 +245,54 @@ function summary(rows=state.daily){
   return {gross,net,orders,adSpend,cogs,fulfillment,fees,variable,refunds,expenses,shipping,discounts,collected,preAd,profit,reported,margin:collected?profit/collected:0,mer:adSpend?collected/adSpend:0,platformRoas:adSpend?reported/adSpend:0,aov:orders?collected/orders:0,cpa:orders?adSpend/orders:0,profitOrder:orders?profit/orders:0,breakEvenRoas:preAd>0?collected/preAd:0};
 }
 
-function metric(label,value,sub="",tone=""){return '<button type="button" class="metric metric-click '+tone+'" data-metric="'+esc(label)+'"><span>'+esc(label)+'</span><b>'+esc(value)+'</b><small>'+esc(sub)+'</small></button>'}
+function metric(label,value,sub="",tone=""){
+  const icons={"Order revenue":"fa-receipt","Pre-ad contribution":"fa-layer-group","Ad spend":"fa-bullhorn","Profit":"fa-sack-dollar","Margin":"fa-percent","Ad accounts":"fa-building-columns","Net revenue":"fa-cash-register","Blended MER":"fa-scale-balanced","Reported ROAS":"fa-chart-line","Break-even ROAS":"fa-flag-checkered","AOV":"fa-tag","Active":"fa-user-check","Went through":"fa-circle-check","Failed":"fa-circle-xmark","Canceled":"fa-user-xmark","In salvage":"fa-rotate","Pending":"fa-clock","Spend":"fa-coins","CPC":"fa-computer-mouse","CPM":"fa-eye","CTR":"fa-arrow-pointer","CPA":"fa-cart-shopping","ROAS":"fa-chart-simple"};
+  const icon=icons[label]||"fa-chart-simple";
+  return '<button type="button" class="metric metric-click '+tone+'" data-metric="'+esc(label)+'"><i class="fa-solid '+icon+' metric-icon"></i><span>'+esc(label)+'</span><b>'+esc(value)+'</b><small>'+esc(sub)+'</small></button>';
+}
+function rebillSummary(){
+  const start=isoStart(state.range), end=storeToday();
+  const rows=(state.reignTx||[]).filter(t=>{
+    if(t.outcome!=="succeeded") return false;
+    if(!(t.subscription_type==="rebill"||n(t.billing_cycle)>=1)) return false;
+    if(!t.created_at) return false;
+    const day=new Intl.DateTimeFormat("en-CA",{timeZone:storeZone(),year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(t.created_at));
+    return day>=start&&day<=end;
+  });
+  return {count:rows.length, amount:rows.reduce((s,t)=>s+n(t.amount_cents),0)/100};
+}
+function paintProfile(){
+  const user=state.session?.user;
+  const meta=user?.user_metadata||{};
+  const email=user?.email||"";
+  const name=meta.full_name||meta.name||(email?email.split("@")[0]:"Account");
+  const initial=(name.trim()[0]||"P").toUpperCase();
+  if($("profile-name"))$("profile-name").textContent=name;
+  if($("settings-profile-name"))$("settings-profile-name").textContent=name;
+  document.querySelectorAll(".avatar-fallback").forEach(el=>el.textContent=initial);
+  const url=meta.avatar_url||localStorage.getItem("pt_avatar")||"";
+  document.querySelectorAll(".avatar").forEach(img=>{
+    if(!url){img.hidden=true;return}
+    img.hidden=false;
+    img.src=url;
+  });
+  document.querySelectorAll(".avatar-fallback").forEach(el=>el.classList.toggle("hidden",!!url));
+}
+async function uploadAvatar(file){
+  if(!file) return;
+  if(!state.session?.user){toast("Sign in first","bad");return}
+  const path=state.session.user.id+"/avatar.jpg";
+  const up=await sb.storage.from("avatars").upload(path,file,{upsert:true,contentType:file.type||"image/jpeg"});
+  if(up.error){toast(up.error.message,"bad");return}
+  const pub=sb.storage.from("avatars").getPublicUrl(path);
+  const url=(pub.data?.publicUrl||"")+"?v="+Date.now();
+  localStorage.setItem("pt_avatar",url);
+  const saved=await sb.auth.updateUser({data:{avatar_url:url}});
+  if(saved.data?.user) state.session.user=saved.data.user;
+  else if(state.session.user.user_metadata) state.session.user.user_metadata.avatar_url=url;
+  paintProfile();
+  toast("Profile photo updated");
+}
 
 function render(){
   const s=summary(),currency=state.store?.currency||"USD";
@@ -253,17 +301,18 @@ function render(){
     const fmt=d=>new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",timeZone:"UTC"}).format(new Date(d+"T12:00:00Z"));
     $("range-note").textContent=(state.range===1?"Today":"Last "+state.range+" days")+" · "+(start===end?fmt(end):fmt(start)+"–"+fmt(end))+" · "+zoneLabel();
   }
+  const rebills=rebillSummary();
+  const withRebills=s.profit+rebills.amount;
   $("hero-profit").textContent=money(s.profit,currency);
   $("hero-margin").textContent=pct(s.margin)+" margin";
   $("hero-profit-order").textContent=money(s.profitOrder,currency)+" / order";
   const profitReady=shopifyLedgerReady();
   const health=!profitReady?"Incomplete":s.margin>=.25?"Strong":s.margin>=.1?"Watch":s.profit>=0?"Thin":"Losing";
   $("profit-health").textContent=health;$("profit-health").className=profitReady&&s.profit<0?"negative":"";
-  $("hero-profit").textContent=profitReady?money(s.profit,currency):"—";
-  $("hero-margin").textContent=profitReady?pct(s.margin)+" margin":"Shopify sales required";
+  $("hero-profit").textContent=profitReady?money(withRebills,currency):"—";
+  $("hero-margin").textContent=profitReady?"Profit with rebills":"Shopify sales required";
   const missingSupplier=missingSupplierTitles().length;
-  $("hero-profit-order").textContent=profitReady?(money(s.profitOrder,currency)+" / order"+(missingSupplier?" · before supplier":"")):"Profit not calculated";
-  if(profitReady&&missingSupplier) $("hero-margin").textContent=pct(s.margin)+" before supplier";
+  $("hero-profit-order").textContent=profitReady?("Before supplier "+money(s.profit,currency)+(rebills.count?" · "+rebills.count+" rebills "+money(rebills.amount,currency):" · no rebills in this range")):"Profit not calculated";
   $("setup-banner").classList.toggle("hidden",state.orders.length>0||state.integrations.length>0);
 
   renderComparisons(currency);
@@ -792,6 +841,15 @@ function renderProfit(s,c){
   const names=accountLabel(included);
   const missingSupplier=missingSupplierTitles().length;
   const profitLabel=missingSupplier?"Before supplier":"After known costs";
+  const rebills=rebillSummary();
+  const withRebills=s.profit+rebills.amount;
+  if($("profit-board")){
+    $("profit-board").innerHTML=ready?[
+      '<article class="profit-tile main"><p class="kicker">THE PROFIT</p><h2>Profit with rebills</h2><b class="'+(withRebills>=0?"positive":"negative")+'">'+money(withRebills,c)+'</b><small>Shopify profit plus Reign rebill charges in this range.</small></article>',
+      '<article class="profit-tile"><p class="kicker">BEFORE SUPPLIER</p><h2>Profit before supplier</h2><b>'+money(s.profit,c)+'</b><small>'+(missingSupplier?"Product cost is not in this number yet.":"After the supplier costs you entered.")+'</small></article>',
+      '<article class="profit-tile"><p class="kicker">REBILLS</p><h2>Rebill cash</h2><b>'+money(rebills.amount,c)+'</b><small>'+rebills.count+" succeeded rebill"+(rebills.count===1?"":"s")+" from Reign. First orders stay in Shopify."+'</small></article>'
+    ].join(""):'<article class="profit-tile main"><p class="kicker">THE PROFIT</p><h2>Profit with rebills</h2><b>—</b><small>Connect Shopify to calculate this.</small></article>';
+  }
   $("profit-metrics").innerHTML=[
     metric("Order revenue",ready?money(s.collected,c):"—","Shopify order totals · "+zoneLabel()),
     metric("Pre-ad contribution",ready?money(s.preAd,c):"—",missingSupplier?"Supplier cost still missing":"After product and fee costs"),
@@ -805,7 +863,7 @@ function renderProfit(s,c){
   if($("profit-accounts")){
     $("profit-accounts").innerHTML=included.length?('<div class="account-profit"><div><p class="kicker">AD ACCOUNTS IN THIS MARGIN</p><h2>'+esc(names)+'</h2>'+excludedNote+'</div><div class="account-profit-list">'+accountRows+'</div></div>'):'';
   }
-  const rows=[["Gross sales",s.gross,"plus"],["Shipping",s.shipping,"plus"],["Discounts",-s.discounts,"minus"],["Refunds",-s.refunds,"minus"],[missingSupplier?"Supplier cost not entered":"Supplier cost",-s.cogs,"minus"],["Fulfillment",-s.fulfillment,"minus"],["Payment fees",-s.fees,"minus"],["Variable costs",-s.variable,"minus"],["Ad spend",-s.adSpend,"minus"],["Operating expenses",-s.expenses,"minus"],[missingSupplier?"Profit before supplier":"Contribution profit",s.profit,"total"]];
+  const rows=[["Gross sales",s.gross,"plus"],["Shipping",s.shipping,"plus"],["Discounts",-s.discounts,"minus"],["Refunds",-s.refunds,"minus"],[missingSupplier?"Supplier cost not entered":"Supplier cost",-s.cogs,"minus"],["Fulfillment",-s.fulfillment,"minus"],["Payment fees",-s.fees,"minus"],["Variable costs",-s.variable,"minus"],["Ad spend",-s.adSpend,"minus"],["Operating expenses",-s.expenses,"minus"],[missingSupplier?"Profit before supplier":"Contribution profit",s.profit,"total"],["Rebill cash",rebills.amount,"plus"],["Profit with rebills",withRebills,"final"]];
   if($("profit-window"))$("profit-window").textContent="Order revenue is the Shopify order total, including shipping, for "+($("range-note")?.textContent||zoneLabel())+". It is not a list price.";
   const max=Math.max(1,s.collected,s.gross);
   $("waterfall").innerHTML=!ready?'<div class="empty">Advertising spend has imported. Connect and sync Shopify before viewing a profit waterfall.</div>':rows.map(r=>'<div class="water-row '+r[2]+'"><span>'+esc(r[0])+'</span><div class="water-track"><i style="width:'+Math.min(100,Math.abs(r[1])/max*100)+'%"></i></div><b>'+(r[1]<0?"−":"")+money(Math.abs(r[1]),c)+'</b></div>').join("");
@@ -1158,6 +1216,7 @@ if($("reign-sync"))$("reign-sync").onclick=async()=>{
   }catch(err){toast(err.message,"bad")}
   finally{btn.disabled=false}
 };
+document.querySelectorAll("#avatar-input,#settings-avatar-input").forEach(input=>input.addEventListener("change",()=>uploadAvatar(input.files&&input.files[0])));
 $("shopify-form").onsubmit=async e=>{
   e.preventDefault();
   const form=e.target;

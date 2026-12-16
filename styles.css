@@ -296,3 +296,49 @@ input::placeholder{color:#7d8b9c;-webkit-text-fill-color:#7d8b9c}
 .sub-breakdown span{color:#b7c2d0;font-size:13px}
 .status-badge.bad{color:#ffb4b8;background:#3a1d21}
 #subscriptions-body small{display:block;color:#8b95a5;margin-top:3px}
+
+.logo.big{display:grid;place-items:center}
+.logo.big i{font-size:18px}
+.avatar-btn{position:relative;width:46px;height:46px;border:0;padding:0;background:transparent;flex:none}
+.avatar-btn.lg{width:84px;height:84px}
+.avatar,.avatar-fallback{width:46px;height:46px;border-radius:16px;display:grid;place-items:center}
+.avatar{object-fit:cover;border:1px solid #31404c;box-shadow:0 8px 24px #0006}
+.avatar-btn.lg .avatar,.avatar-btn.lg .avatar-fallback{width:84px;height:84px;border-radius:24px;font-size:28px}
+.avatar-fallback{background:linear-gradient(160deg,#1c2833,#12181f);color:#e8eef6;font-weight:800;border:1px solid #31404c;letter-spacing:-.04em}
+.avatar-btn input{display:none}
+.profile-card{display:flex;gap:18px;align-items:center}
+.profile-card h2{font-size:22px}
+.profit-board{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:12px;margin-bottom:12px}
+.profit-tile{background:#10151c;border:1px solid #273140;border-radius:18px;padding:18px 18px 16px;min-width:0}
+.profit-tile.main{background:linear-gradient(160deg,#102117,#10151c 58%);border-color:#24543a}
+.profit-tile h2{font-size:16px;margin:0 0 8px}
+.profit-tile b{display:block;font-size:34px;letter-spacing:-.045em;line-height:1}
+.profit-tile.main b{font-size:46px}
+.profit-tile small{display:block;margin-top:10px;color:#a9b6c6;font-size:13px;line-height:1.45}
+.metric{position:relative;padding:16px 14px 14px 16px}
+.metric-icon{position:absolute;top:14px;right:12px;color:#6f7d8e;font-size:14px}
+.sidebar nav button{font-size:14px;padding:12px}
+.sidebar nav button i{font-size:15px;color:#8ea0b4}
+.topbar h1{font-size:34px}
+.kicker{font-size:11px}
+th{font-size:11px}
+td{font-size:13px}
+.water-row span,.water-row b{font-size:14px}
+.water-row.final{border:0;padding-top:14px}
+.water-row.final span,.water-row.final b{color:#b6ffd0;font-weight:800}
+.water-row.final i{background:#7dffa8}
+.card h2{font-size:20px}
+.hero-value{font-size:56px}
+.hero-sub{font-size:13px;color:#c5d0c8}
+.top-only{display:none}
+@media(max-width:1100px){
+  .profit-board{grid-template-columns:1fr}
+  .profit-tile.main b{font-size:40px}
+}
+@media(max-width:780px){
+  .top-only{display:grid}
+  .brand{display:none}
+  .profile-card{align-items:flex-start}
+  .profit-tile b,.profit-tile.main b{font-size:32px}
+  .hero-value{font-size:40px}
+}

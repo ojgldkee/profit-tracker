@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#090b0f"/>
   <title>Profit Tracker</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css"/>
-  <link rel="stylesheet" href="./styles.css?v=25"/>
+  <link rel="stylesheet" href="./styles.css?v=26"/>
 </head>
 <body>
 <div id="toast"></div>
@@ -21,7 +21,7 @@
 
 <div id="auth-screen" class="auth-screen">
   <div class="auth-card">
-    <div class="logo big"><span>PT</span></div>
+    <div class="logo big"><i class="fa-solid fa-chart-line"></i></div>
     <p class="kicker">PROFIT TRACKER</p>
     <h1>Know what you actually made.</h1>
     <p class="muted">Revenue is not profit. ROAS is not profit. Profit Tracker reconciles orders, COGS, fees, fulfillment, refunds, expenses, and ad spend.</p>
@@ -41,7 +41,14 @@
 
 <div id="app" class="app hidden">
   <aside class="sidebar">
-    <div class="brand"><div class="logo"><span>PT</span></div><div><b>Profit Tracker</b><small id="brand-store">My Store</small></div></div>
+    <div class="brand">
+      <label class="avatar-btn" title="Change profile photo">
+        <img id="brand-avatar" class="avatar" alt="" hidden>
+        <span class="avatar-fallback">P</span>
+        <input id="avatar-input" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+      </label>
+      <div><b id="profile-name">Profit Tracker</b><small id="brand-store">My Store</small></div>
+    </div>
     <nav id="nav">
       <button class="active" data-page="overview"><i class="fa-solid fa-house"></i><span>Overview</span></button>
       <button data-page="profit"><i class="fa-solid fa-chart-line"></i><span>Profit</span></button>
@@ -64,6 +71,10 @@
     <header class="topbar">
       <div><p class="kicker" id="page-kicker">FINANCIAL TRUTH</p><h1 id="page-title">Overview</h1></div>
       <div class="top-actions">
+        <button class="avatar-btn top-only" type="button" data-jump="settings" title="Profile">
+          <img class="avatar" alt="" hidden>
+          <span class="avatar-fallback">P</span>
+        </button>
         <div class="store-switcher">
           <i class="fa-brands fa-shopify"></i>
           <select id="store-select" aria-label="Tracked store"></select>
@@ -89,7 +100,7 @@
 
       <div class="hero">
         <div>
-          <p class="label">TRUE CONTRIBUTION PROFIT</p>
+          <p class="label">PROFIT WITH REBILLS</p>
           <div class="hero-value" id="hero-profit">$0.00</div>
           <div class="hero-sub"><span id="hero-margin">0.0% margin</span><span>•</span><span id="hero-profit-order">$0.00 / order</span></div>
         </div>
@@ -137,6 +148,7 @@
     </section>
 
     <section id="page-profit" class="page">
+      <div class="profit-board" id="profit-board"></div>
       <div class="metric-grid" id="profit-metrics"></div>
       <div id="profit-accounts"></div>
       <article class="card">
@@ -256,6 +268,18 @@
     </section>
 
     <section id="page-settings" class="page">
+      <article class="card profile-card">
+        <label class="avatar-btn lg" title="Change profile photo">
+          <img id="settings-avatar" class="avatar" alt="" hidden>
+          <span class="avatar-fallback">P</span>
+          <input id="settings-avatar-input" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+        </label>
+        <div>
+          <p class="kicker">PROFILE</p>
+          <h2 id="settings-profile-name">Your account</h2>
+          <p class="muted">Upload your photo. It shows in the sidebar instead of the PT mark.</p>
+        </div>
+      </article>
       <div id="setup-intro" class="setup-intro card">
         <div>
           <p class="kicker">EASY SETUP</p>
@@ -433,6 +457,6 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"></script>
-<script src="./app.js?v=25"></script>
+<script src="./app.js?v=26"></script>
 </body>
 </html>
