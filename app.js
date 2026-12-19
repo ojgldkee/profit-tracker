@@ -176,6 +176,8 @@ async function loadData(){
   const extendedStart=isoStart(extendedDays);
   const currentStart=isoStart(state.range);
   const storeId=state.store?.id;if(!storeId)return;
+  setBusy(true);
+  try{
   const [dailyAll,ads,orders,products,catalog,expenses,creatives,creativeDaily,customerDaily,customerSummary,subscriptions,subscriptionSummary,subscriptionStatuses,cohortMonthly,cohortWeekly,anomalyAlerts,attributionSummary,attributionDaily,freshness,assets]=await Promise.all([
     sb.from("daily_profit").select("*").eq("store_id",storeId).gte("day",extendedStart).order("day"),
     sb.from("ad_daily").select("*").eq("store_id",storeId).gte("day",currentStart).order("spend",{ascending:false}),
@@ -231,6 +233,13 @@ async function loadData(){
   state.attributionDaily=attributionDaily.data||[];
   state.freshness=freshness.data||null;
   state.assets=assets.data||[];
+  } finally { setBusy(false); }
+}
+function setBusy(on){
+  state.busy=Math.max(0,(state.busy||0)+(on?1:-1));
+  const el=$("load-state");
+  if(el) el.classList.toggle("hidden", !state.busy);
+  document.body.classList.toggle("is-loading", !!state.busy);
 }
 function shopifyLedgerReady(){
   return state.integrations.some(x=>x.provider==="shopify"&&x.status==="connected"&&!!x.last_sync_at);
@@ -422,6 +431,29 @@ function creativeRangeAgg(){
     x.impressions+=n(r.impressions);x.clicks+=n(r.clicks);x.platform_revenue+=n(r.platform_revenue);x.view_through_orders+=n(r.view_through_orders);
     const w=Math.max(1,n(r.orders));x.confidenceWeighted+=n(r.attribution_confidence)*w;x.confidenceWeight+=w;
   }
+  const platform={};
+  for(const a of (state.ads||[]).filter(onlySelectedAccount)){
+    const key=(a.provider||"unknown")+"|"+(a.ad_id||"");
+    if(!platform[key]) platform[key]={provider:a.provider||"unknown",ad_id:a.ad_id||"",ad_name:a.ad_name||"Unnamed ad",campaign_name:a.campaign_name||"",spend:0,revenue:0,purchases:0,impressions:0,clicks:0};
+    const p=platform[key];
+    p.spend+=n(a.spend);p.revenue+=n(a.purchase_value);p.purchases+=n(a.purchases);p.impressions+=n(a.impressions);p.clicks+=n(a.clicks);
+    if(a.ad_name) p.ad_name=a.ad_name;
+    if(a.campaign_name) p.campaign_name=a.campaign_name;
+  }
+  for(const [key,p] of Object.entries(platform)){
+    if(!p.ad_id||p.spend<=0) continue;
+    if(!map[key]){
+      const meta=metaMap.get(key)||{};
+      map[key]={...meta,provider:p.provider,ad_id:p.ad_id,ad_name:p.ad_name,campaign_name:p.campaign_name,spend:p.spend,orders:0,revenue:0,pre_ad_contribution:0,profit:0,impressions:p.impressions,clicks:p.clicks,platform_revenue:0,view_through_orders:0,confidenceWeighted:0,confidenceWeight:0};
+    }
+    const row=map[key];
+    if(n(row.orders)<0.5 && p.purchases>0){
+      row.orders=p.purchases;
+      row.revenue=p.revenue;
+      row.platform_revenue=p.revenue;
+      row.fromPlatform=true;
+    }
+  }
   const arr=Object.values(map).map(x=>{
     x.profit=x.pre_ad_contribution-x.spend;
     x.cpa=x.orders?x.spend/x.orders:0;
@@ -445,6 +477,10 @@ function creativeRangeAgg(){
       x.recommendation==="hold"?"3+ orders with CPA at or below break-even and positive contribution profit.":
       x.recommendation==="kill"?(x.orders===0?"No attributed orders after spending at least 2× break-even CPA.":"CPA is materially above break-even after meaningful spend."):
       "More data is needed before a stronger decision.");
+    if(x.fromPlatform){
+      x.data_strength="reported";
+      x.decision_reason="Meta reported "+Math.round(n(x.orders))+" purchase"+(Math.round(n(x.orders))===1?"":"s")+" and "+money(x.revenue)+" revenue on this ad. Shopify has not matched those orders to the ad yet.";
+    }
     return x;
   });
   return arr.sort((a,b)=>b.spend-a.spend);
@@ -486,8 +522,9 @@ function renderCreatives(currency){
     metric("CPA",money(orders?spend/orders:0,currency),"Spend ÷ attributed orders")
   ].join("");
   $("creative-grid").innerHTML=arr.length?arr.map(x=>{
-    const thumb=creativeSrc(x.ad_id,x.thumbnail_url||x.media_url||"");
-    const media=thumb?'<img src="'+esc(thumb)+'" loading="lazy" referrerpolicy="no-referrer" alt="">':'<div class="creative-placeholder">'+esc((x.media_type||x.format||"AD").toUpperCase())+'</div>';
+    const thumb=mediaTag(x.ad_id, x.thumbnail_url||x.media_url||"", "");
+    const play=String(x.media_type||x.format||"").toLowerCase()==="video"?'<span class="play-badge"><i class="fa-solid fa-play"></i></span>':"";
+    const media=(thumb.includes("<img")||thumb.includes("<video")?thumb:'<div class="creative-placeholder">'+esc((x.media_type||x.format||"AD").toUpperCase())+'</div>')+play;
     const strength=x.data_strength||"early";
     const days=Math.max(1,Math.min(state.range,Math.ceil((Date.now()-new Date(x.first_seen_at||Date.now()).getTime())/86400000)+1));
     return '<article class="creative-card creative-open" tabindex="0" role="button" aria-label="View detailed analysis for '+esc(x.ad_name||"creative")+'" data-creative-provider="'+esc(x.provider||"unknown")+'" data-creative-ad-id="'+esc(x.ad_id||"")+'">'+
@@ -498,6 +535,7 @@ function renderCreatives(currency){
       '<div class="creative-tags"><span>Hook: '+esc(x.hook||"Not tagged")+'</span><span>Angle: '+esc(x.angle||"Not tagged")+'</span><span>Format: '+esc(x.format||x.media_type||"Unknown")+'</span><span>'+days+' days in range</span><span>'+n(x.view_through_orders)+' view-through</span></div>'+
       '</div></article>';
   }).join(""):'<div class="empty">No creative activity in this date range.</div>';
+  bindMediaFallbacks($("creative-grid"));
 
   const coverage=rangeAttributionSummary();
   const det=coverage.deterministic||{},blend=coverage.blended||{},modeled=coverage.modeled||{};
@@ -812,7 +850,13 @@ function signal(roas){return roas>=3?"scale":roas>=2?"hold":roas>=1.5?"watch":"k
 function renderTopAds(){
   const arr=creativeRangeAgg().filter(x=>n(x.spend)>0).slice(0,8);
   if(arr.length){
-    $("top-ads-body").innerHTML=arr.map(a=>'<tr><td><b>'+esc(a.ad_name)+'</b><small>'+esc(a.data_strength||"early")+' data</small></td><td><span class="provider">'+providerIcon(a.provider)+' '+esc(a.provider)+'</span></td><td>'+money(a.spend)+'</td><td>'+money(a.revenue)+'</td><td>'+n(a.true_roas).toFixed(2)+'×</td><td>'+Math.round(n(a.orders))+'</td><td><span class="signal '+esc(a.recommendation||"watch")+'" title="'+esc(a.decision_reason||"")+'">'+esc(a.recommendation||"watch")+'</span></td></tr>').join("");
+    $("top-ads-body").innerHTML=arr.map(a=>{
+      const tag=a.fromPlatform?"Meta reported":((a.data_strength||"early")+" data");
+      const asset=assetFor(a)||{};
+      const thumb=mediaTag(a.ad_id, asset.thumbnail_url||a.thumbnail_url||asset.media_url||a.media_url||"", "ad-thumb");
+      return '<tr><td><div class="ad-cell">'+thumb+'<div><b>'+esc(a.ad_name)+'</b><small>'+esc(tag)+'</small></div></div></td><td><span class="provider">'+providerIcon(a.provider)+' '+esc(a.provider)+'</span></td><td>'+money(a.spend)+'</td><td>'+money(a.revenue)+'</td><td>'+n(a.true_roas).toFixed(2)+'×</td><td>'+Math.round(n(a.orders))+'</td><td><span class="signal '+esc(a.recommendation||"watch")+'" title="'+esc(a.decision_reason||"")+'">'+esc(a.recommendation||"watch")+'</span></td></tr>';
+    }).join("");
+    bindMediaFallbacks($("top-ads-body"));
   }else $("top-ads-body").innerHTML='<tr><td colspan="7" class="empty">No ad activity in this date range.</td></tr>';
 }
 function spendByAccount(rows){
@@ -826,9 +870,40 @@ function spendByAccount(rows){
   });
   return [...map.values()].filter(x=>x.spend>0).sort((a,b)=>b.spend-a.spend);
 }
+function creativeProxy(adId){
+  if(!adId||!state.store?.id) return "";
+  return "https://mujnjfllyklnuydoiotj.supabase.co/functions/v1/creative-image?store_id="+encodeURIComponent(state.store.id)+"&ad_id="+encodeURIComponent(adId);
+}
 function creativeSrc(adId,url){
-  if(adId&&state.store?.id)return "https://mujnjfllyklnuydoiotj.supabase.co/functions/v1/creative-image?store_id="+encodeURIComponent(state.store.id)+"&ad_id="+encodeURIComponent(adId);
-  return url||"";
+  const direct=String(url||"");
+  if(direct.startsWith("https://")) return direct;
+  return creativeProxy(adId);
+}
+function mediaTag(adId,url,cls){
+  const direct=String(url||"");
+  const proxy=creativeProxy(adId);
+  const src=direct.startsWith("https://")?direct:proxy;
+  const fallback=src && src===direct ? proxy : "";
+  if(!src) return '<span class="media-missing">No preview</span>';
+  const video=/\.(mp4|webm|mov)(\?|$)/i.test(direct);
+  if(video) return '<video class="'+cls+'" src="'+esc(direct)+'" controls playsinline preload="metadata"></video>';
+  return '<img class="'+cls+'" src="'+esc(src)+'" '+(fallback?'data-fallback="'+esc(fallback)+'" ':"")+'alt="" referrerpolicy="no-referrer" loading="lazy">';
+}
+function bindMediaFallbacks(root){
+  (root||document).querySelectorAll("img[data-fallback]").forEach(img=>{
+    img.onerror=()=>{
+      const next=img.dataset.fallback||"";
+      if(next){ img.dataset.fallback=""; img.src=next; return; }
+      const wrap=img.parentElement;
+      img.remove();
+      if(wrap && !wrap.querySelector("img,video,.media-missing")){
+        const ph=document.createElement("span");
+        ph.className="media-missing";
+        ph.textContent="No preview";
+        wrap.appendChild(ph);
+      }
+    };
+  });
 }
 function accountLabel(list){
   if(!list.length)return "No ad account in this range";
@@ -876,7 +951,8 @@ function adRates(a){
 function renderAdDetail(ad,c){
   const asset=assetFor(ad)||{};
   const rates=adRates(ad);
-  const img=creativeSrc(ad.ad_id,asset.thumbnail_url||asset.media_url||"");
+  const img=mediaTag(ad.ad_id, asset.thumbnail_url||asset.media_url||"", "");
+  const video=asset.media_type==="video";
   const ages=(asset.metadata&&asset.metadata.age)||[];
   const maxAge=Math.max(1,...ages.map(x=>n(x.spend)));
   const started=asset.first_seen_at?new Date(asset.first_seen_at):null;
@@ -888,21 +964,26 @@ function renderAdDetail(ad,c){
   $("ad-detail").classList.remove("hidden");
   $("ads-ledger").classList.add("hidden");
   $("ad-detail").innerHTML='<button class="secondary ad-back" type="button"><i class="fa-solid fa-arrow-left"></i> Back to ads</button>'
-    +'<div class="ad-detail"><div class="ad-detail-media">'+(img?'<img src="'+esc(img)+'" alt="" referrerpolicy="no-referrer">':'<div class="creative-placeholder">NO IMAGE</div>')+'<span class="provider">'+(asset.media_type==="video"?"Video":"Image")+'</span></div>'
+    +'<div class="ad-detail"><div class="ad-detail-media">'+(img&&img!=='<span class="media-missing">No preview</span>'?img:'<div class="creative-placeholder">NO IMAGE</div>')+(video?'<span class="play-badge"><i class="fa-solid fa-play"></i></span>':'')+'<span class="provider">'+(video?"Video":"Image")+'</span></div>'
     +'<div><p class="kicker">'+esc((ad.provider||"").toUpperCase())+' · '+(ageDays?ageDays+" days old":"Age unavailable")+'</p><h2>'+esc(ad.ad_name)+'</h2>'
     +'<p class="muted">'+esc(ad.campaign_name||"No campaign")+' · '+esc(asset.adset_name||ad.adset_name||"No ad set")+'</p>'
     +(asset.headline?'<h3 class="ad-headline">'+esc(asset.headline)+'</h3>':'')
     +(asset.primary_text?'<p class="ad-copy">'+esc(asset.primary_text)+'</p>':'')
-    +(asset.media_type==="video"?'<p class="muted">This is the creative image. Meta did not allow the video file on this token, so it cannot play here.</p>':'')
+    +(video?'<p class="muted">This is the cover image Meta sent. The video file itself is not included on this token, so it cannot play here.</p>':'')
     +'<div class="mini-grid ad-rate-grid"><div class="mini-stat"><span>Spend</span><b>'+money(ad.spend,c)+'</b></div><div class="mini-stat"><span>CPC</span><b>'+money(rates.cpc,c)+'</b></div><div class="mini-stat"><span>CPM</span><b>'+money(rates.cpm,c)+'</b></div><div class="mini-stat"><span>CPA</span><b>'+(ad.purchases?money(rates.cpa,c):"—")+'</b></div><div class="mini-stat"><span>CTR</span><b>'+pct(rates.ctr)+'</b></div><div class="mini-stat"><span>ROAS</span><b>'+rates.roas.toFixed(2)+'×</b></div></div>'
     +'<h3>Age</h3>'+ageRows+'</div></div>';
   $("ad-detail").querySelector(".ad-back").onclick=()=>{state.openAd=null;renderAds()};
+  bindMediaFallbacks($("ad-detail"));
 }
 function renderAds(){
   renderAdAccountPicker();
   const c=state.store?.currency||"USD";
   const providers=["all",...new Set(state.ads.filter(onlySelectedAccount).map(a=>a.provider||"other"))];
-  $("platform-filter").innerHTML=providers.map(p=>'<button data-provider="'+esc(p)+'" class="'+(state.provider===p?"active":"")+'">'+esc(p)+'</button>').join("");
+  $("platform-filter").innerHTML=providers.map(p=>{
+    const icon=p==="all"?"fa-solid fa-layer-group":p==="meta"?"fa-brands fa-meta":p==="tiktok"?"fa-brands fa-tiktok":p==="google"?"fa-brands fa-google":"fa-solid fa-bullhorn";
+    const label=p==="all"?"All":p.charAt(0).toUpperCase()+p.slice(1);
+    return '<button data-provider="'+esc(p)+'" class="'+(state.provider===p?"active":"")+'"><i class="'+icon+'"></i><span>'+esc(label)+'</span></button>';
+  }).join("");
   $("platform-filter").querySelectorAll("button").forEach(b=>b.onclick=()=>{state.provider=b.dataset.provider;state.openAd=null;renderAds()});
   const arr=adAgg().filter(a=>state.provider==="all"||a.provider===state.provider);
   const spend=arr.reduce((s,a)=>s+a.spend,0),rev=arr.reduce((s,a)=>s+a.revenue,0),purchases=arr.reduce((s,a)=>s+a.purchases,0),clicks=arr.reduce((s,a)=>s+a.clicks,0),impr=arr.reduce((s,a)=>s+a.impressions,0);
@@ -913,11 +994,12 @@ function renderAds(){
   $("ad-detail").classList.add("hidden");
   $("ads-ledger").classList.remove("hidden");
   $("ads-body").innerHTML=arr.map(a=>{
-    const r=adRates(a),asset=assetFor(a)||{},img=creativeSrc(a.ad_id,asset.thumbnail_url||asset.media_url||"");
-    const thumb=img?'<img class="ad-thumb" src="'+esc(img)+'" alt="" referrerpolicy="no-referrer">':'<span class="ad-thumb empty-thumb"></span>';
-    return '<tr class="ad-row" data-ad-key="'+esc(a.key)+'"><td><div class="ad-cell">'+thumb+'<div><b>'+esc(a.ad_name)+'</b><small>'+esc(asset.headline||asset.adset_name||a.adset_name||a.provider)+'</small></div></div></td><td>'+esc(a.campaign_name)+'</td><td>'+money(a.spend,c)+'</td><td>'+Math.round(a.impressions).toLocaleString()+'</td><td>'+Math.round(a.clicks).toLocaleString()+'</td><td>'+pct(r.ctr)+'</td><td>'+money(r.cpc,c)+'</td><td>'+money(r.cpm,c)+'</td><td>'+(a.purchases?money(r.cpa,c):"—")+'</td></tr>';
+    const r=adRates(a),asset=assetFor(a)||{},thumb=mediaTag(a.ad_id,asset.thumbnail_url||asset.media_url||"","ad-thumb");
+    const play=asset.media_type==="video"?'<i class="fa-solid fa-play thumb-play"></i>':"";
+    return '<tr class="ad-row" data-ad-key="'+esc(a.key)+'"><td><div class="ad-cell"><span class="ad-thumb-wrap">'+thumb+play+'</span><div><b>'+esc(a.ad_name)+'</b><small>'+esc(asset.headline||asset.adset_name||a.adset_name||a.provider)+'</small></div></div></td><td>'+esc(a.campaign_name)+'</td><td>'+money(a.spend,c)+'</td><td>'+Math.round(a.impressions).toLocaleString()+'</td><td>'+Math.round(a.clicks).toLocaleString()+'</td><td>'+pct(r.ctr)+'</td><td>'+money(r.cpc,c)+'</td><td>'+money(r.cpm,c)+'</td><td>'+(a.purchases?money(r.cpa,c):"—")+'</td></tr>';
   }).join("")||'<tr><td colspan="9" class="empty">No matching ads.</td></tr>';
   $("ads-body").querySelectorAll(".ad-row").forEach(row=>row.onclick=()=>{state.openAd=row.dataset.adKey;renderAds()});
+  bindMediaFallbacks($("ads-body"));
 }
 
 function renderOrders(c){
