@@ -234,3 +234,34 @@ body.is-loading .page.active{opacity:.45;pointer-events:none;transition:opacity 
 .ad-finder select{min-height:56px;border-radius:16px;border:1px solid #314155;background:#121820;color:#e7eef8;font-size:16px;padding:0 14px}
 .ad-result-count{grid-column:1 / -1;margin:0;color:#b7c3d1;font-size:16px}
 @media(max-width:1100px){.ad-finder{grid-template-columns:1fr 1fr}}
+
+.month-board{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))!important}
+.settings-tabs{display:flex;gap:10px;margin:0 0 18px;flex-wrap:wrap}
+.settings-tabs button{min-height:52px;padding:0 22px;border-radius:14px;border:1px solid #314155;background:#121820;color:#e7eef8;font-size:17px;font-weight:750;cursor:pointer}
+.settings-tabs button.active{background:#fff;color:#0c1016;border-color:#fff}
+body[data-settings-tab="connections"] [data-settings="tax"],
+body[data-settings-tab="connections"] [data-settings="profit"],
+body[data-settings-tab="tax"] [data-settings="connections"],
+body[data-settings-tab="tax"] [data-settings="profit"],
+body[data-settings-tab="profit"] [data-settings="connections"],
+body[data-settings-tab="profit"] [data-settings="tax"]{display:none!important}
+.margin-explain{display:grid}
+.margin-line{display:grid;grid-template-columns:180px 180px minmax(0,1fr);gap:14px;align-items:baseline;padding:14px 0;border-bottom:1px solid #242a34}
+.margin-line span{color:#9aa6b4;font-size:16px}
+.margin-line b{font-size:24px!important}
+.margin-line small{color:#b7c3d1;font-size:16px!important;line-height:1.4}
+.account-note{margin:10px 0 12px;font-size:16px!important}
+.add-account{width:100%;min-height:54px;justify-content:center}
+#page-subscriptions .metric-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+#page-subscriptions .grid2{align-items:stretch}
+#page-subscriptions .grid2>.card{height:100%}
+#page-subscriptions .sub-breakdown{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:14px}
+#page-subscriptions .sub-breakdown>div{background:#121820;border:1px solid #2a3544;border-radius:16px;padding:18px;min-height:112px}
+#page-subscriptions .sub-breakdown b,#page-subscriptions .sub-breakdown span{display:block}
+#page-subscriptions .sub-explain{font-size:17px}
+.fee-editor{grid-template-columns:1fr 1fr!important}
+.fee-editor-actions .primary,.fee-editor-actions .secondary{flex:1;min-height:52px}
+@media(max-width:900px){
+  .margin-line{grid-template-columns:1fr}
+  #page-subscriptions .metric-grid{grid-template-columns:1fr 1fr!important}
+}

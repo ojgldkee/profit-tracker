@@ -506,6 +506,32 @@
     return notes;
   }
 
+  function taxKey(){ return "pt-tax:"+(state.store&&state.store.id||"local"); }
+  function readTax(){
+    try{
+      const saved=JSON.parse(localStorage.getItem(taxKey())||"null")||{};
+      return {enabled:!!saved.enabled, country:saved.country||"United States", region:saved.region||"", llc:saved.llc??"", state:saved.state??""};
+    }catch(e){ return {enabled:false, country:"United States", region:"", llc:"", state:""}; }
+  }
+  function taxRateOf(t){
+    if(!t||!t.enabled) return 0;
+    const llc=Math.max(0, Number(t.llc)||0);
+    const region=Math.max(0, Number(t.state)||0);
+    return Math.min(0.8, (llc+region)/100);
+  }
+  let taxFilled="";
+  function fillTaxForm(){
+    const id=state.store&&state.store.id||"";
+    const form=$("tax-form");
+    if(!form||!id||taxFilled===id) return;
+    taxFilled=id;
+    const t=readTax();
+    $("tax-enabled").checked=t.enabled;
+    $("tax-country").value=t.country;
+    $("tax-region").value=t.region;
+    $("tax-llc").value=t.llc;
+    $("tax-state").value=t.state;
+  }
   function paintChrome(){
     const c=state.store?.currency||"USD";
     const s=summary();
@@ -522,7 +548,34 @@
       hero.className="hero-value "+(honest>=0?"positive":"negative");
     }
     if($("hero-margin")) $("hero-margin").textContent=money(s.collected,c)+" sales − "+money(s.adSpend,c)+" ads − "+money(s.fees,c)+" fees";
-    if($("hero-profit-order")) $("hero-profit-order").textContent=Math.round(n(s.orders))+" orders. Bills and Shopify unit cost are not in this number.";
+    const refunds=n(s.refunds);
+    const tax=readTax();
+    const rate=taxRateOf(tax);
+    const taxCash=honest>0?honest*rate:0;
+    const afterTax=honest-taxCash;
+    const margin=s.collected?honest/s.collected:0;
+    fillTaxForm();
+    const preview=$("tax-preview");
+    if(preview){
+      const where=[tax.region, tax.country].filter(Boolean).join(", ");
+      preview.textContent=rate
+        ? "Estimate is "+(rate*100).toFixed(2)+"% for "+(where||"this business")+". On this range that is "+money(taxCash,c)+" and leaves "+money(afterTax,c)+"."
+        : "Tax is off. Contribution stays sales minus ads and fees.";
+    }
+    const explain=$("margin-explain");
+    if(explain){
+      const line=(name,value,note)=>'<div class="margin-line"><span>'+name+'</span><b>'+value+'</b><small>'+note+'</small></div>';
+      explain.innerHTML=[
+        line("Sales", money(s.collected,c), "Shopify sales in this range."),
+        refunds>0.004?line("Refunds", money(refunds,c), "Already taken out of sales. They are not profit and they are not a cost you still have."):"",
+        line("Ad spend", money(s.adSpend,c), "Every connected ad account in this range."),
+        line("Card fees", money(s.fees,c), "Shopify's fee, or the processor rate on Expenses."),
+        line("Contribution", money(honest,c), "Sales − ads − fees. Supplier cost is not in this until you enter it on Products."),
+        line("Margin", pct(margin), "Contribution divided by sales."),
+        rate?line("After tax", money(afterTax,c), money(taxCash,c)+" estimated. Nothing is taxed when contribution is negative."):line("Tax", "Off", "Add an LLC or state percent on the Tax tab. It will not change the sales number.")
+      ].join("");
+    }
+    if($("hero-profit-order")) $("hero-profit-order").textContent=Math.round(n(s.orders))+" orders · "+pct(margin)+" margin. Bills and Shopify unit cost are not in this number.";
     if($("profit-health")){
       $("profit-health").textContent=missing.length?"Before supplier":(honest>=0?"In the green":"Losing");
       $("profit-health").className=honest<0?"negative":"positive";
@@ -550,7 +603,9 @@
       board.innerHTML=
         '<article><span>Sales in this range</span><b>'+money(s.collected,c)+'</b><small>'+orderCount+' order'+(orderCount===1?"":"s")+' · '+esc(salesMove)+' vs yesterday</small></article>'
         +'<article><span>'+esc(monthName)+' so far</span><b>'+money(month.collected,c)+'</b><small>'+Math.round(n(month.orders))+' orders from the 1st through today</small></article>'
-        +'<article><span>Left after ads and fees</span><b class="'+(honest>=0?"positive":"negative")+'">'+money(honest,c)+'</b><small>Sales minus ads and card fees only</small></article>';
+        +'<article><span>Left after ads and fees</span><b class="'+(honest>=0?"positive":"negative")+'">'+money(honest,c)+'</b><small>'+pct(margin)+' margin</small></article>'
+        +(refunds>0.004?'<article><span>Refunds</span><b class="negative">'+money(refunds,c)+'</b><small>Already taken out of sales</small></article>':'')
+        +(rate?'<article><span>After tax</span><b class="'+(afterTax>=0?"positive":"negative")+'">'+money(afterTax,c)+'</b><small>'+money(taxCash,c)+' estimated at '+(rate*100).toFixed(2)+'%</small></article>':'');
     }
     const spendMetric=document.querySelector('#overview-metrics [data-metric="Ad spend"]');
     if(spendMetric) spendMetric.querySelector("small").textContent="Subtracted in full from sales";
@@ -650,6 +705,31 @@
     const profit=n(s.collected)-n(s.fees)-n(s.adSpend);
     return Object.assign({},s,{cogs:0,expenses:0,preAd:n(s.collected)-n(s.fees),profit,margin:s.collected?profit/s.collected:0,profitOrder:n(s.orders)?profit/n(s.orders):0});
   };
+
+  document.querySelectorAll("#settings-tabs button").forEach(btn=>{
+    btn.addEventListener("click", ()=>{
+      document.body.dataset.settingsTab=btn.dataset.tab||"connections";
+      document.querySelectorAll("#settings-tabs button").forEach(b=>b.classList.toggle("active", b===btn));
+    });
+  });
+  document.body.dataset.settingsTab="connections";
+  const taxForm=$("tax-form");
+  if(taxForm){
+    taxForm.addEventListener("submit", (e)=>{
+      e.preventDefault();
+      const next={
+        enabled:!!$("tax-enabled").checked,
+        country:$("tax-country").value.trim()||"United States",
+        region:$("tax-region").value.trim(),
+        llc:$("tax-llc").value,
+        state:$("tax-state").value
+      };
+      localStorage.setItem(taxKey(), JSON.stringify(next));
+      taxFilled=state.store&&state.store.id||"saved";
+      toast("Tax estimate saved");
+      render();
+    });
+  }
 
   const prevRender=render;
   render=function(){

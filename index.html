@@ -7,7 +7,7 @@
   <title>Profit Tracker</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css"/>
   <link rel="stylesheet" href="./styles.css?v=26"/>
-  <link rel="stylesheet" href="./type.css?v=44"/>
+  <link rel="stylesheet" href="./type.css?v=45"/>
 </head>
 <body>
 <div id="toast"></div>
@@ -183,6 +183,8 @@
           <option value="cpm-asc">CPM low to high</option>
           <option value="ctr">CTR high to low</option>
           <option value="cpc">CPC low to high</option>
+          <option value="roas-desc">ROAS high to low</option>
+          <option value="roas-asc">ROAS low to high</option>
         </select>
         <p id="ad-result-count" class="ad-result-count"></p>
       </div>
@@ -190,7 +192,7 @@
       <article class="card">
         <div class="card-head"><div><p class="kicker">MULTI-PLATFORM LEDGER</p><h2>Campaign & creative performance</h2></div><small class="muted">Reported attribution is shown separately from store profit.</small></div>
         <div id="ad-detail" class="hidden"></div>
-        <div class="table-wrap" id="ads-ledger"><table><thead><tr><th>Ad</th><th>Campaign</th><th>Spend</th><th>Impr.</th><th>Clicks</th><th>CTR</th><th>CPC</th><th>CPM</th><th>CPA</th></tr></thead><tbody id="ads-body"></tbody></table></div>
+        <div class="table-wrap" id="ads-ledger"><table><thead><tr><th>Ad</th><th>Campaign</th><th>Spend</th><th>Impr.</th><th>Clicks</th><th>CTR</th><th>CPC</th><th>CPM</th><th>CPA</th><th>ROAS</th></tr></thead><tbody id="ads-body"></tbody></table></div>
       </article>
     </section>
 
@@ -350,7 +352,29 @@
           <p class="muted">Upload your photo. It shows in the sidebar instead of the PT mark.</p>
         </div>
       </article>
-      <div id="setup-intro" class="setup-intro card">
+      <div class="settings-tabs" id="settings-tabs">
+        <button type="button" class="active" data-tab="connections">Connections</button>
+        <button type="button" data-tab="tax">Tax</button>
+        <button type="button" data-tab="profit">Profit</button>
+      </div>
+      <article class="card" data-settings="tax">
+        <div class="card-head"><div><p class="kicker">TAX</p><h2>Estimate tax on profit</h2></div></div>
+        <p class="muted">This does not file anything. It takes a percent off a positive contribution so you can see what is left for the LLC and the state. A loss is not taxed. Sales on the home page stay the same.</p>
+        <form id="tax-form" class="form-grid">
+          <label class="fee-check span2"><input id="tax-enabled" type="checkbox"> Include this tax estimate</label>
+          <label>Country<input id="tax-country" placeholder="United States"></label>
+          <label>State<input id="tax-region" placeholder="California"></label>
+          <label>LLC or federal percent<input id="tax-llc" type="number" min="0" max="80" step="0.1" placeholder="21"></label>
+          <label>State percent<input id="tax-state" type="number" min="0" max="80" step="0.1" placeholder="8.84"></label>
+          <button class="primary large span2" type="submit">Save tax estimate</button>
+        </form>
+        <p id="tax-preview" class="muted"></p>
+      </article>
+      <article class="card" data-settings="profit">
+        <div class="card-head"><div><p class="kicker">HOW THE NUMBER IS BUILT</p><h2>Margin</h2></div></div>
+        <div id="margin-explain" class="margin-explain"></div>
+      </article>
+      <div id="setup-intro" class="setup-intro card" data-settings="connections">
         <div>
           <p class="kicker">EASY SETUP</p>
           <h2>Connect your store in a few steps</h2>
@@ -361,7 +385,7 @@
         </div>
       </div>
 
-      <article id="reign-card" class="card integration-card">
+      <article id="reign-card" class="card integration-card" data-settings="connections">
         <div class="integration-top"><div class="platform-icon"><i class="fa-solid fa-rotate"></i></div><div><p class="kicker">SUBSCRIPTIONS</p><h2>Reign billing</h2><p>Pull subscription status, rebills and failed charges. The API key is saved in Supabase only.</p></div><span id="reign-status" class="status-badge">Not connected</span></div>
         <form id="reign-form" class="form-grid">
           <label>API key<input name="api_key" type="password" autocomplete="off" placeholder="reign_live_..." spellcheck="false"></label>
@@ -373,7 +397,7 @@
         <p id="reign-status-line" class="muted">Create a read key in Reign under Developers, then API Keys.</p>
       </article>
 
-      <article id="shopify-connected-summary" class="card connected-store-card hidden">
+      <article id="shopify-connected-summary" class="card connected-store-card hidden" data-settings="connections">
         <div class="connected-store-main">
           <div class="platform-icon shopify brand-logo"><i class="fa-brands fa-shopify"></i></div>
           <div>
@@ -399,11 +423,11 @@
         </div>
       </article>
 
-      <div class="settings-section-label"><p class="kicker">CONNECTED</p><h2>Active integrations</h2></div>
-      <div id="meta-connected-list" class="settings-stack"></div>
+      <div class="settings-section-label" data-settings="connections"><p class="kicker">CONNECTED</p><h2>Active integrations</h2></div>
+      <div id="meta-connected-list" class="settings-stack" data-settings="connections"></div>
 
-      <div class="settings-section-label"><p class="kicker">AVAILABLE</p><h2>Add a connection</h2></div>
-      <div class="settings-grid">
+      <div class="settings-section-label" data-settings="connections"><p class="kicker">AVAILABLE</p><h2>Add a connection</h2></div>
+      <div class="settings-grid" data-settings="connections">
         <article id="shopify-card" class="card integration-card featured">
           <div class="integration-top">
             <div class="platform-icon shopify brand-logo"><i class="fa-brands fa-shopify"></i></div>
@@ -507,7 +531,7 @@
         </article>
       </div>
 
-      <article class="card">
+      <article class="card" data-settings="connections">
         <div class="card-head"><div><p class="kicker">OTHER PLATFORMS</p><h2>Import a CSV if there is no connection yet</h2></div><span class="status-badge good">Universal ledger</span></div>
         <p class="muted big-copy">Snapchat, Pinterest, Microsoft Ads, Amazon Ads, X, Reddit and other networks can still be included immediately.</p>
         <div class="import-row">
@@ -518,7 +542,7 @@
         <div class="csv-help">Accepted headers: <code>date/day, campaign_name, ad_name, spend, impressions, clicks, purchases/conversions, purchase_value/revenue, roas</code></div>
       </article>
 
-      <article class="card">
+      <article class="card" data-settings="connections">
         <div class="card-head"><div><p class="kicker">CONNECTION HEALTH</p><h2>What is connected?</h2></div></div>
         <div id="integration-list" class="integration-list"></div>
       </article>
@@ -527,9 +551,9 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"></script>
-<script src="./app.js?v=30"></script>
+<script src="./app.js?v=31"></script>
 <script src="./expenses.js?v=40"></script>
 <script src="./economics.js?v=35"></script>
-<script src="./truth.js?v=40"></script>
+<script src="./truth.js?v=41"></script>
 </body>
 </html>

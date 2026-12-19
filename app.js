@@ -1043,6 +1043,8 @@ function sortAds(list){
   else if(state.adSort==="cpm-asc") copy.sort((a,b)=>rate(a).cpm-rate(b).cpm);
   else if(state.adSort==="ctr") copy.sort((a,b)=>rate(b).ctr-rate(a).ctr);
   else if(state.adSort==="cpc") copy.sort((a,b)=>rate(a).cpc-rate(b).cpc||b.spend-a.spend);
+  else if(state.adSort==="roas-desc") copy.sort((a,b)=>rate(b).roas-rate(a).roas);
+  else if(state.adSort==="roas-asc") copy.sort((a,b)=>rate(a).roas-rate(b).roas);
   else copy.sort((a,b)=>b.spend-a.spend);
   return copy;
 }
@@ -1100,8 +1102,8 @@ function renderAds(){
   $("ads-body").innerHTML=arr.map(a=>{
     const r=adRates(a),asset=assetFor(a)||{},thumb=mediaTag(a.ad_id,bestCreativeUrl(asset),"ad-thumb");
     const play=asset.media_type==="video"?'<i class="fa-solid fa-play thumb-play"></i>':"";
-    return '<tr class="ad-row" data-ad-key="'+esc(a.key)+'"><td><div class="ad-cell"><span class="ad-thumb-wrap">'+thumb+play+'</span><div><b>'+esc(a.ad_name)+'</b><small>'+esc(asset.headline||asset.adset_name||a.adset_name||a.provider)+'</small></div></div></td><td>'+esc(a.campaign_name)+'</td><td>'+money(a.spend,c)+'</td><td>'+Math.round(a.impressions).toLocaleString()+'</td><td>'+Math.round(a.clicks).toLocaleString()+'</td><td>'+pct(r.ctr)+'</td><td>'+money(r.cpc,c)+'</td><td>'+money(r.cpm,c)+'</td><td>'+(a.purchases?money(r.cpa,c):"—")+'</td></tr>';
-  }).join("")||'<tr><td colspan="9" class="empty">No ads match that search.</td></tr>';
+    return '<tr class="ad-row" data-ad-key="'+esc(a.key)+'"><td><div class="ad-cell"><span class="ad-thumb-wrap">'+thumb+play+'</span><div><b>'+esc(a.ad_name)+'</b><small>'+esc(asset.headline||asset.adset_name||a.adset_name||a.provider)+'</small></div></div></td><td>'+esc(a.campaign_name)+'</td><td>'+money(a.spend,c)+'</td><td>'+Math.round(a.impressions).toLocaleString()+'</td><td>'+Math.round(a.clicks).toLocaleString()+'</td><td>'+pct(r.ctr)+'</td><td>'+money(r.cpc,c)+'</td><td>'+money(r.cpm,c)+'</td><td>'+(a.purchases?money(r.cpa,c):"—")+'</td><td class="'+(r.roas>=1?"positive":"")+'"><b>'+(a.spend?r.roas.toFixed(2)+"×":"—")+'</b></td></tr>';
+  }).join("")||'<tr><td colspan="10" class="empty">No ads match that search.</td></tr>';
   $("ads-body").querySelectorAll(".ad-row").forEach(row=>row.onclick=()=>{state.openAd=row.dataset.adKey;renderAds()});
   bindMediaFallbacks($("ads-body"));
 }
@@ -1234,7 +1236,7 @@ function renderMetaConnections(){
       +'<button class="secondary" type="button" data-meta-manage="'+esc(x.external_account_id)+'" '+(mirror?'disabled':'')+'><i class="fa-solid fa-key"></i> Manage connection</button>'
       +'<button class="secondary" type="button" data-meta-disconnect="'+esc(x.external_account_id)+'"><i class="fa-solid fa-link-slash"></i> Disconnect</button>'
       +'</div></article>';
-  }).join("")+(rows.length?'<button id="add-meta-account" class="secondary" type="button"><i class="fa-solid fa-plus"></i> Connect another ad account</button>':"");
+  }).join("")+'<p class="muted account-note">Each Facebook ad account is its own connection. Adding another one does not remove the one you already have. The Ads page can show one account or all of them.</p><button id="add-meta-account" class="secondary add-account" type="button"><i class="fa-solid fa-plus"></i> Connect another Facebook ad account</button>';
   box.querySelectorAll("[data-meta-sync]").forEach(btn=>btn.onclick=()=>syncMetaAccount(btn.dataset.metaSync,btn));
   box.querySelectorAll("[data-meta-manage]").forEach(btn=>btn.onclick=()=>openMetaForm(btn.dataset.metaManage));
   box.querySelectorAll("[data-meta-disconnect]").forEach(btn=>btn.onclick=()=>disconnectMetaAccount(btn.dataset.metaDisconnect));
