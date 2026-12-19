@@ -43,3 +43,11 @@ td{font-size:18px!important;padding:16px 14px!important}
   .expense-summary{grid-template-columns:1fr}
   .card h2{font-size:26px!important}
 }
+
+.profit-board{grid-template-columns:1.35fr 1fr!important}
+.profit-tile small{font-size:16px!important;line-height:1.45}
+.water-row{grid-template-columns:minmax(190px,280px) minmax(0,1fr) 130px!important}
+.water-row.memo i{background:#6f8cff}
+@media(max-width:1100px){
+  .profit-board{grid-template-columns:1fr!important}
+}
