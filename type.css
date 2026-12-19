@@ -300,7 +300,13 @@ em.up{color:#79dcb0}em.down{color:#ff9aa2}
 .platform-main{min-width:0}
 .platform-main b{display:flex;align-items:center;gap:8px;font-size:18px;text-transform:capitalize}
 .platform-main span,.platform-stats span{display:block;color:#9aa6b4;font-size:14px}
-.platform-stats b{display:block;font-size:28px;letter-spacing:-.03em}
+.top-ads-list{display:none}
+.ad-rank{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid #243041}
+.ad-rank .ad-cell{min-width:0}
+.ad-rank .ad-cell b{display:block;white-space:normal}
+.ad-rank-stats{display:flex;align-items:center;gap:10px;flex:none}
+.ad-rank-stats b{font-size:20px}
+#page-overview .chart-card,#trend-chart{overflow:visible!important}
 .mobile-bar,.nav-backdrop{display:none}
 @media(max-width:800px){
   .mobile-bar{display:grid!important;grid-template-columns:48px 1fr 48px;align-items:center;margin:0 0 12px}
@@ -318,20 +324,22 @@ em.up{color:#79dcb0}em.down{color:#ff9aa2}
   .sidebar nav button i{width:36px!important;height:36px!important}
   .sidebar nav button span{font-size:17px!important}
   .main{padding:14px 14px 28px!important}
-  .sticky-head{display:block;position:sticky;top:0;z-index:40;background:#090b0f;margin:0 -14px 12px;padding:10px 14px 8px}
+  .sticky-head{display:block;position:sticky;top:0;z-index:40;background:#090b0f;margin:0 -14px 12px;padding:10px 14px 12px;box-shadow:0 18px 0 #090b0f}
   .topbar{display:block!important;margin-bottom:0!important}
   .topbar h1{font-size:28px!important;margin:2px 0 0}
   .kicker{font-size:12px!important}
-  .range-chips{display:flex;gap:8px;overflow-x:auto;grid-column:1 / -1;padding-bottom:2px}
+  .top-actions{display:flex!important;flex-direction:column;align-items:stretch!important;gap:10px;width:100%!important;max-width:none!important;margin-top:10px}
+  .range-chips{display:flex;flex-wrap:wrap;gap:8px;width:100%;overflow:visible}
   .range-chips button{flex:none;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid #314155;background:#121820;color:#e7eef8;font-size:15px;font-weight:700}
   .range-chips button.active{background:#fff;color:#111;border-color:#fff}
   #range-select{display:none!important}
-  .top-actions{display:grid!important;grid-template-columns:minmax(0,1fr) auto;gap:8px;width:100%;margin-top:10px;justify-content:stretch!important}
   .top-only{display:none!important}
-  .store-switcher{grid-column:1;min-width:0;width:auto!important;max-width:none}
-  .store-switcher select{max-width:none!important;width:100%}
-  #refresh-btn{grid-column:2;width:auto;min-height:46px!important;padding:0 14px!important}
-  .freshness-badge,.range-note{grid-column:1 / -1;min-height:0!important;height:auto!important;justify-content:flex-start!important;padding:0!important;border:0!important;background:transparent!important;font-size:14px!important}
+  .store-switcher{width:100%!important;max-width:none!important;min-width:0}
+  .store-switcher select{flex:1;max-width:none!important;width:auto!important;min-width:0;color:#fff!important;font-size:16px!important}
+  #refresh-btn{width:100%;min-height:46px!important;margin:0!important}
+  .freshness-badge,.range-note{min-height:0!important;height:auto!important;justify-content:flex-start!important;padding:0!important;border:0!important;background:transparent!important;font-size:14px!important}
+  .top-ads-table{display:none!important}
+  .top-ads-list{display:grid}
   .truth-banner{flex-direction:column!important;align-items:flex-start!important}
   .truth-banner .primary{align-self:flex-start}
   .platform-card{grid-template-columns:1fr!important;gap:14px}

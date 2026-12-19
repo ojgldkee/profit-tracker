@@ -7,7 +7,7 @@
   <title>Profit Tracker</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css"/>
   <link rel="stylesheet" href="./styles.css?v=26"/>
-  <link rel="stylesheet" href="./type.css?v=48"/>
+  <link rel="stylesheet" href="./type.css?v=49"/>
 </head>
 <body>
 <div id="toast"></div>
@@ -165,7 +165,8 @@
 
       <article class="card">
         <div class="card-head"><div><p class="kicker">CREATIVE PROFIT</p><h2>Ads ranked by financial impact</h2></div></div>
-        <div class="table-wrap"><table><thead><tr><th>Creative</th><th>Platform</th><th>Spend</th><th>Reported revenue</th><th>ROAS</th><th>Purchases</th><th>Signal</th></tr></thead><tbody id="top-ads-body"></tbody></table></div>
+        <div id="top-ads-list" class="top-ads-list"></div>
+        <div class="table-wrap top-ads-table"><table><thead><tr><th>Creative</th><th>Platform</th><th>Spend</th><th>Reported revenue</th><th>ROAS</th><th>Purchases</th><th>Signal</th></tr></thead><tbody id="top-ads-body"></tbody></table></div>
       </article>
     </section>
 
@@ -571,7 +572,7 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"></script>
-<script src="./app.js?v=33"></script>
+<script src="./app.js?v=34"></script>
 <script src="./expenses.js?v=40"></script>
 <script src="./economics.js?v=35"></script>
 <script src="./truth.js?v=43"></script>

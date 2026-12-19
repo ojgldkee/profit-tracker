@@ -499,6 +499,11 @@ function creativeRangeAgg(){
       x.data_strength="reported";
       x.decision_reason="Meta reported "+Math.round(n(x.orders))+" purchase"+(Math.round(n(x.orders))===1?"":"s")+" and "+money(x.revenue)+" revenue on this ad. Shopify has not matched those orders to the ad yet.";
     }
+    const roas=Math.max(n(x.true_roas), n(x.platform_roas));
+    if(roas>=2){
+      x.recommendation=signal(roas);
+      x.decision_reason=(roas>=3?"Reported ROAS is "+roas.toFixed(2)+"×, so this can scale.":"Reported ROAS is "+roas.toFixed(2)+"×, so hold it.");
+    }
     return x;
   });
   return arr.sort((a,b)=>b.spend-a.spend);
@@ -901,7 +906,21 @@ function renderTopAds(){
       return '<tr><td><div class="ad-cell">'+thumb+'<div><b>'+esc(a.ad_name)+'</b><small>'+esc(tag)+'</small></div></div></td><td><span class="provider">'+providerIcon(a.provider)+' '+esc(a.provider)+'</span></td><td>'+money(a.spend)+'</td><td>'+money(a.revenue)+'</td><td>'+n(a.true_roas).toFixed(2)+'×</td><td>'+Math.round(n(a.orders))+'</td><td><span class="signal '+esc(a.recommendation||"watch")+'" title="'+esc(a.decision_reason||"")+'">'+esc(a.recommendation||"watch")+'</span></td></tr>';
     }).join("");
     bindMediaFallbacks($("top-ads-body"));
-  }else $("top-ads-body").innerHTML='<tr><td colspan="7" class="empty">No ad activity in this date range.</td></tr>';
+    const list=$("top-ads-list");
+    if(list){
+      list.innerHTML=arr.map(a=>{
+        const roas=Math.max(n(a.true_roas), n(a.platform_roas));
+        const call=a.recommendation||signal(roas);
+        const asset=assetFor(a)||{};
+        const thumb=mediaTag(a.ad_id, asset.thumbnail_url||a.thumbnail_url||asset.media_url||a.media_url||"", "ad-thumb");
+        return '<article class="ad-rank"><div class="ad-cell">'+thumb+'<div><b>'+esc(a.ad_name)+'</b><small>'+money(a.spend)+' spent</small></div></div><div class="ad-rank-stats"><b>'+roas.toFixed(2)+'×</b><span>'+Math.round(n(a.orders))+' purchases</span><span class="signal '+esc(call)+'">'+esc(call)+'</span></div></article>';
+      }).join("");
+      bindMediaFallbacks(list);
+    }
+  }else{
+    $("top-ads-body").innerHTML='<tr><td colspan="7" class="empty">No ad activity in this date range.</td></tr>';
+    if($("top-ads-list")) $("top-ads-list").innerHTML='<div class="empty">No ad activity in this date range.</div>';
+  }
 }
 function spendByAccount(rows){
   const map=new Map();
