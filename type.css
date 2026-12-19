@@ -192,3 +192,5 @@ body.is-loading .page.active{opacity:.45;pointer-events:none;transition:opacity 
 .sub-explain{margin:0 0 14px;padding:16px 18px;border-radius:16px;background:#142033;border:1px solid #2d4d73;font-size:17px;line-height:1.45}
 .sub-explain b{font-size:22px}
 @media(max-width:900px){.month-board{grid-template-columns:1fr}}
+
+#load-state{display:none!important}

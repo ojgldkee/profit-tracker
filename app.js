@@ -238,10 +238,12 @@ async function loadData(){
   } finally { setBusy(false); }
 }
 function setBusy(on){
-  state.busy=Math.max(0,(state.busy||0)+(on?1:-1));
+  state.busy=on?1:0;
   const el=$("load-state");
-  if(el) el.classList.toggle("hidden", !state.busy);
-  document.body.classList.toggle("is-loading", !!state.busy);
+  if(el) el.classList.add("hidden");
+  const btn=$("refresh-btn");
+  if(btn) btn.textContent=on?"Loading…":"Refresh";
+  document.body.classList.toggle("is-loading", !!on);
 }
 function shopifyLedgerReady(){
   return state.integrations.some(x=>x.provider==="shopify"&&x.status==="connected"&&!!x.last_sync_at);
@@ -382,9 +384,9 @@ function renderComparisons(currency){
   const prev7End=addLocalDays(-7);
   const prev7=summary(rows.filter(x=>x.day>=prev7Start&&x.day<=prev7End));
   $("comparison-strip").innerHTML=[
-    '<div class="comparison"><span>Today vs yesterday</span><b class="'+(t.profit>=y.profit?"positive":"negative")+'">'+deltaText(t.profit,y.profit)+' profit</b><small>'+money(t.profit,currency)+' today</small></div>',
-    '<div class="comparison"><span>Today vs same weekday last week</span><b class="'+(t.net>=lw.net?"positive":"negative")+'">'+deltaText(t.net,lw.net)+' revenue</b><small>'+money(t.net,currency)+' today</small></div>',
-    '<div class="comparison"><span>Last 7 vs previous 7</span><b class="'+(curr7.profit>=prev7.profit?"positive":"negative")+'">'+deltaText(curr7.profit,prev7.profit)+' profit</b><small>'+deltaText(curr7.net,prev7.net)+' revenue</small></div>'
+    '<div class="comparison"><span>Sales vs yesterday</span><b class="'+(t.collected>=y.collected?"positive":"negative")+'">'+deltaText(t.collected,y.collected)+'</b><small>'+Math.round(n(t.orders))+' orders today · '+money(t.collected,currency)+'</small></div>',
+    '<div class="comparison"><span>Sales vs last week</span><b class="'+(t.collected>=lw.collected?"positive":"negative")+'">'+deltaText(t.collected,lw.collected)+'</b><small>'+Math.round(n(lw.orders))+' orders that day · '+money(lw.collected,currency)+'</small></div>',
+    '<div class="comparison"><span>Last 7 vs previous 7</span><b class="'+(curr7.collected>=prev7.collected?"positive":"negative")+'">'+deltaText(curr7.collected,prev7.collected)+' sales</b><small>'+Math.round(n(curr7.orders))+' orders this week</small></div>'
   ].join("");
 }
 
@@ -849,7 +851,17 @@ function onlySelectedAccount(row){
 }
 function adKey(a){return (a.provider||"other")+"|"+(a.account_id||"")+"|"+(a.ad_id||a.campaign_id||a.ad_name)}
 function assetFor(ad){
-  return (state.assets||[]).find(x=>(x.provider||"meta")===(ad.provider||"meta")&&String(x.ad_id||"")===String(ad.ad_id||""))||null;
+  const id=cleanAdId(ad?.ad_id);
+  const name=String(ad?.ad_name||"").trim().toLowerCase();
+  const rows=state.assets||[];
+  return rows.find(x=>cleanAdId(x.ad_id)===id && id)
+    || rows.find(x=>name && String(x.ad_name||"").trim().toLowerCase()===name)
+    || null;
+}
+function creativeMeta(asset){
+  let meta=asset?.metadata;
+  if(typeof meta==="string"){ try{ meta=JSON.parse(meta); }catch(_e){ meta={}; } }
+  return meta&&typeof meta==="object"?meta:{};
 }
 function missingSupplierTitles(){
   const sold=new Set((state.products||[]).filter(p=>n(p.units_sold)>0).map(p=>p.product_title||"Product"));
@@ -910,29 +922,29 @@ function creativeProxy(adId){
   return "https://mujnjfllyklnuydoiotj.supabase.co/functions/v1/creative-image?store_id="+encodeURIComponent(state.store.id)+"&ad_id="+encodeURIComponent(id);
 }
 function creativeSrc(adId,url){
-  return realImage(url)||creativeProxy(adId);
+  return realImage(url)||"";
+}
+function bestCreativeUrl(asset){
+  const candidates=[asset?.media_url, asset?.thumbnail_url];
+  for(const url of candidates){
+    if(/\.(mp4|webm|mov)(\?|$)/i.test(String(url||""))) continue;
+    const ok=realImage(url);
+    if(ok) return ok;
+  }
+  return "";
 }
 function mediaTag(adId,url,cls){
   const direct=realImage(url);
-  const proxy=creativeProxy(adId);
-  const src=direct||proxy;
-  const fallback=direct&&proxy?proxy:"";
-  if(!src) return '<span class="media-missing">No preview</span>';
-  const video=/\.(mp4|webm|mov)(\?|$)/i.test(String(url||""));
-  if(video && direct) return '<video class="'+cls+'" src="'+esc(direct)+'" controls playsinline preload="metadata"></video>';
-  return '<img class="'+cls+'" src="'+esc(src)+'" data-origin="'+esc(String(url||""))+'" '+(fallback?'data-fallback="'+esc(fallback)+'" ':"")+'alt="" referrerpolicy="no-referrer" loading="lazy">';
+  if(!direct) return '<span class="media-missing">No preview</span>';
+  return '<img class="'+cls+'" src="'+esc(direct)+'" alt="" referrerpolicy="no-referrer" loading="lazy">';
 }
 function bindMediaFallbacks(root){
   (root||document).querySelectorAll("img[data-origin],img[data-fallback]").forEach(img=>{
     img.onerror=()=>{
       const next=img.dataset.fallback||"";
       if(next && img.src!==next){ img.dataset.fallback=""; img.src=next; return; }
-      const origin=img.dataset.origin||"";
-      if(origin.startsWith("https://") && !img.dataset.proxytry){
-        img.dataset.proxytry="1";
-        img.src="https://wsrv.nl/?url="+encodeURIComponent(origin)+"&n=-1";
-        return;
-      }
+      const origin=realImage(img.dataset.origin||"");
+      if(origin && img.src!==origin){ img.src=origin; return; }
       const wrap=img.parentElement;
       img.remove();
       if(wrap && !wrap.querySelector("img,video,.media-missing")){
@@ -990,25 +1002,25 @@ function adRates(a){
 function renderAdDetail(ad,c){
   const asset=assetFor(ad)||{};
   const rates=adRates(ad);
-  const img=mediaTag(ad.ad_id, asset.thumbnail_url||asset.media_url||"", "");
+  const picture=bestCreativeUrl(asset);
+  const img=mediaTag(ad.ad_id, picture, "");
   const video=asset.media_type==="video";
-  const ages=(asset.metadata&&asset.metadata.age)||[];
+  const ages=creativeMeta(asset).age||[];
   const maxAge=Math.max(1,...ages.map(x=>n(x.spend)));
   const started=asset.first_seen_at?new Date(asset.first_seen_at):null;
   const ageDays=started?Math.max(1,Math.round((Date.now()-started.getTime())/86400000)):null;
   const ageRows=ages.length?ages.map(x=>{
     const bucket=adRates({impressions:x.impressions,clicks:x.clicks,purchases:0,spend:x.spend,revenue:0});
     return '<div class="age-row"><span>'+esc(x.age)+'</span><div class="age-track"><i style="width:'+Math.max(4,n(x.spend)/maxAge*100)+'%"></i></div><b>'+money(x.spend,c)+'</b><small>'+money(bucket.cpm,c)+' CPM · '+money(bucket.cpc,c)+' CPC · '+pct(bucket.ctr)+' CTR</small></div>';
-  }).join(""):'<p class="muted">No age breakdown for this ad in the last 30 days.</p>';
+  }).join(""):'<p class="muted">Meta has not sent an age split for this ad yet. Spend, CPC, and CPM above are still this ad.</p>';
   $("ad-detail").classList.remove("hidden");
   $("ads-ledger").classList.add("hidden");
   $("ad-detail").innerHTML='<button class="secondary ad-back" type="button"><i class="fa-solid fa-arrow-left"></i> Back to ads</button>'
-    +'<div class="ad-detail"><div class="ad-detail-media">'+(img&&img!=='<span class="media-missing">No preview</span>'?img:'<div class="creative-placeholder">NO IMAGE</div>')+(video?'<span class="play-badge"><i class="fa-solid fa-play"></i></span>':'')+'<span class="provider">'+(video?"Video":"Image")+'</span></div>'
+    +'<div class="ad-detail"><div class="ad-detail-media">'+(picture?img:'<div class="creative-placeholder">No preview from Meta</div>')+(video?'<span class="play-badge"><i class="fa-solid fa-play"></i></span>':'')+'<span class="provider">'+(video?"Video":"Image")+'</span></div>'
     +'<div><p class="kicker">'+esc((ad.provider||"").toUpperCase())+' · '+(ageDays?ageDays+" days old":"Age unavailable")+'</p><h2>'+esc(ad.ad_name)+'</h2>'
     +'<p class="muted">'+esc(ad.campaign_name||"No campaign")+' · '+esc(asset.adset_name||ad.adset_name||"No ad set")+'</p>'
     +(asset.headline?'<h3 class="ad-headline">'+esc(asset.headline)+'</h3>':'')
     +(asset.primary_text?'<p class="ad-copy">'+esc(asset.primary_text)+'</p>':'')
-    +(video?'<p class="muted">This is the cover image Meta sent. The video file itself is not included on this token, so it cannot play here.</p>':'')
     +'<div class="mini-grid ad-rate-grid"><div class="mini-stat"><span>Spend</span><b>'+money(ad.spend,c)+'</b></div><div class="mini-stat"><span>CPC</span><b>'+money(rates.cpc,c)+'</b></div><div class="mini-stat"><span>CPM</span><b>'+money(rates.cpm,c)+'</b></div><div class="mini-stat"><span>CPA</span><b>'+(ad.purchases?money(rates.cpa,c):"—")+'</b></div><div class="mini-stat"><span>CTR</span><b>'+pct(rates.ctr)+'</b></div><div class="mini-stat"><span>ROAS</span><b>'+rates.roas.toFixed(2)+'×</b></div></div>'
     +'<h3>Age</h3>'+ageRows+'</div></div>';
   $("ad-detail").querySelector(".ad-back").onclick=()=>{state.openAd=null;renderAds()};
@@ -1033,7 +1045,7 @@ function renderAds(){
   $("ad-detail").classList.add("hidden");
   $("ads-ledger").classList.remove("hidden");
   $("ads-body").innerHTML=arr.map(a=>{
-    const r=adRates(a),asset=assetFor(a)||{},thumb=mediaTag(a.ad_id,asset.thumbnail_url||asset.media_url||"","ad-thumb");
+    const r=adRates(a),asset=assetFor(a)||{},thumb=mediaTag(a.ad_id,bestCreativeUrl(asset),"ad-thumb");
     const play=asset.media_type==="video"?'<i class="fa-solid fa-play thumb-play"></i>':"";
     return '<tr class="ad-row" data-ad-key="'+esc(a.key)+'"><td><div class="ad-cell"><span class="ad-thumb-wrap">'+thumb+play+'</span><div><b>'+esc(a.ad_name)+'</b><small>'+esc(asset.headline||asset.adset_name||a.adset_name||a.provider)+'</small></div></div></td><td>'+esc(a.campaign_name)+'</td><td>'+money(a.spend,c)+'</td><td>'+Math.round(a.impressions).toLocaleString()+'</td><td>'+Math.round(a.clicks).toLocaleString()+'</td><td>'+pct(r.ctr)+'</td><td>'+money(r.cpc,c)+'</td><td>'+money(r.cpm,c)+'</td><td>'+(a.purchases?money(r.cpa,c):"—")+'</td></tr>';
   }).join("")||'<tr><td colspan="9" class="empty">No matching ads.</td></tr>';
