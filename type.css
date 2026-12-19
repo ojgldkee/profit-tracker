@@ -288,7 +288,19 @@ em.up{color:#79dcb0}em.down{color:#ff9aa2}
 .sales-line text{fill:#8ea0b4;font-size:13px;font-family:Inter,ui-sans-serif,sans-serif}
 .sales-line circle{fill:#e7f1ff}
 .chart-note{margin:8px 0 0;color:#9aa6b4;font-size:15px}
-#page-overview .chart-card .legend{font-size:15px!important;color:#b7c3d1;text-transform:none;letter-spacing:0}
+.sticky-head{display:contents}
+.range-chips{display:none}
+#trend-chart{display:block!important;height:auto!important;padding:0!important;align-items:stretch}
+.sales-line{width:100%;height:auto;display:block}
+.sales-line text{fill:#8ea0b4;font-size:11px;font-family:Inter,ui-sans-serif,sans-serif}
+.sales-line .axis-max{font-size:10px}
+.chart-note{display:block;margin:8px 0 0;color:#9aa6b4;font-size:15px}
+.platform-cards{display:grid;grid-template-columns:1fr;gap:12px}
+.platform-card{display:grid;grid-template-columns:1.4fr .8fr .8fr;align-items:center;gap:12px}
+.platform-main{min-width:0}
+.platform-main b{display:flex;align-items:center;gap:8px;font-size:18px;text-transform:capitalize}
+.platform-main span,.platform-stats span{display:block;color:#9aa6b4;font-size:14px}
+.platform-stats b{display:block;font-size:28px;letter-spacing:-.03em}
 .mobile-bar,.nav-backdrop{display:none}
 @media(max-width:800px){
   .mobile-bar{display:grid!important;grid-template-columns:48px 1fr 48px;align-items:center;margin:0 0 12px}
@@ -306,16 +318,23 @@ em.up{color:#79dcb0}em.down{color:#ff9aa2}
   .sidebar nav button i{width:36px!important;height:36px!important}
   .sidebar nav button span{font-size:17px!important}
   .main{padding:14px 14px 28px!important}
-  .topbar{display:block!important;margin-bottom:14px!important}
-  .topbar h1{font-size:32px!important;margin:4px 0 0}
+  .sticky-head{display:block;position:sticky;top:0;z-index:40;background:#090b0f;margin:0 -14px 12px;padding:10px 14px 8px}
+  .topbar{display:block!important;margin-bottom:0!important}
+  .topbar h1{font-size:28px!important;margin:2px 0 0}
   .kicker{font-size:12px!important}
-  .top-actions{display:grid!important;grid-template-columns:minmax(0,1.3fr) minmax(0,.9fr) auto;gap:8px;width:100%;margin-top:12px;justify-content:stretch!important}
+  .range-chips{display:flex;gap:8px;overflow-x:auto;grid-column:1 / -1;padding-bottom:2px}
+  .range-chips button{flex:none;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid #314155;background:#121820;color:#e7eef8;font-size:15px;font-weight:700}
+  .range-chips button.active{background:#fff;color:#111;border-color:#fff}
+  #range-select{display:none!important}
+  .top-actions{display:grid!important;grid-template-columns:minmax(0,1fr) auto;gap:8px;width:100%;margin-top:10px;justify-content:stretch!important}
   .top-only{display:none!important}
-  .store-switcher,#range-select,#refresh-btn{min-height:46px!important;width:100%}
-  .store-switcher{max-width:none}
+  .store-switcher{grid-column:1;min-width:0;width:auto!important;max-width:none}
   .store-switcher select{max-width:none!important;width:100%}
-  #refresh-btn{width:auto;padding:0 14px!important}
+  #refresh-btn{grid-column:2;width:auto;min-height:46px!important;padding:0 14px!important}
   .freshness-badge,.range-note{grid-column:1 / -1;min-height:0!important;height:auto!important;justify-content:flex-start!important;padding:0!important;border:0!important;background:transparent!important;font-size:14px!important}
+  .truth-banner{flex-direction:column!important;align-items:flex-start!important}
+  .truth-banner .primary{align-self:flex-start}
+  .platform-card{grid-template-columns:1fr!important;gap:14px}
   .simple-profit b{font-size:48px!important}
   .simple-stats,.grid2,.metric-grid,.profit-board,.expense-summary,.settings-grid,.ad-finder,.product-layout,.month-board{grid-template-columns:1fr!important}
   .card{padding:16px!important}

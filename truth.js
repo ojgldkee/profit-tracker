@@ -537,40 +537,57 @@
     const get=type=>parts.find(p=>p.type===type)?.value||"";
     return {day:get("year")+"-"+get("month")+"-"+get("day"), hour:Number(get("hour"))||0};
   }
+  function shortDay(day){
+    const months=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+    const parts=String(day||"").slice(0,10).split("-");
+    const month=months[Number(parts[1])-1]||"";
+    return month+" "+Number(parts[2]||0);
+  }
+  function salesSeries(){
+    const end=storeToday();
+    const start=isoStart(Math.min(Math.max(state.range,1),3650));
+    const byDay=Object.fromEntries((state.daily||[]).map(row=>[String(row.day).slice(0,10), n(row.net_revenue)]));
+    const days=[];
+    for(let day=start; day<=end; day=shiftDate(day,1)) days.push({day, value:byDay[day]||0});
+    if(days.length<=45) return days.map(row=>({label:shortDay(row.day), value:row.value}));
+    const grouped=[];
+    const size=days.length<=140?7:30;
+    for(let i=0;i<days.length;i+=size){
+      const chunk=days.slice(i,i+size);
+      grouped.push({label:shortDay(chunk[0].day), value:chunk.reduce((sum,row)=>sum+row.value,0)});
+    }
+    return grouped;
+  }
   function salesChart(currency, hourly){
-    let values=[], labels=[];
+    let points=[];
     if(hourly){
-      values=Array(24).fill(0);
+      const values=Array(24).fill(0);
       (state.orders||[]).forEach(o=>{
         if(!o.created_at) return;
         const stamp=zonedStamp(o.created_at);
         if(stamp.hour>=0 && stamp.hour<24) values[stamp.hour]+=n(o.net_revenue);
       });
       const nowHour=zonedStamp(new Date().toISOString()).hour;
-      values=values.slice(0, Math.max(1, nowHour+1));
-      labels=values.map((_,h)=>h===0?"12a":h<12?h+"a":h===12?"12p":(h-12)+"p");
-    }else{
-      const rows=[...(state.daily||[])].sort((a,b)=>String(a.day).localeCompare(String(b.day)));
-      values=rows.map(x=>n(x.net_revenue));
-      labels=rows.map(x=>new Date(x.day+"T12:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric"}));
-    }
-    if(!values.length || values.every(v=>v<=0)) return '<div class="empty">No sales in this range yet.</div>';
-    const w=760,h=250,left=8,right=8,top=18,bottom=32;
-    const max=Math.max(1,...values);
-    const xAt=i=>values.length<=1?w/2:left+i/(values.length-1)*(w-left-right);
+      points=values.slice(0, Math.max(1, nowHour+1)).map((value,hour)=>({label:hour===0?"12a":hour<12?hour+"a":hour===12?"12p":(hour-12)+"p", value}));
+    }else points=salesSeries();
+    if(!points.length || points.every(point=>point.value<=0)) return '<div class="empty">No sales in this range yet.</div>';
+    const w=360,h=190,left=36,right=10,top=16,bottom=28;
+    const max=Math.max(1,...points.map(point=>point.value));
+    const xAt=i=>points.length<=1? (left+w-right)/2 : left+i/(points.length-1)*(w-left-right);
     const yAt=v=>top+(1-v/max)*(h-top-bottom);
-    const line=values.map((v,i)=>xAt(i).toFixed(1)+","+yAt(v).toFixed(1)).join(" ");
-    const area=line+" "+xAt(values.length-1).toFixed(1)+","+(h-bottom)+" "+xAt(0).toFixed(1)+","+(h-bottom);
-    const dots=values.map((v,i)=>v>0?'<circle cx="'+xAt(i).toFixed(1)+'" cy="'+yAt(v).toFixed(1)+'" r="4.5"><title>'+esc(labels[i])+" · "+money(v,currency)+'</title></circle>':"").join("");
-    const step=Math.max(1, Math.ceil(labels.length/6));
-    const axis=labels.map((label,i)=>i%step===0?'<text x="'+xAt(i).toFixed(1)+'" y="'+(h-8)+'" text-anchor="middle">'+esc(label)+'</text>':"").join("");
-    const peak=Math.max(...values);
-    const peakAt=labels[values.indexOf(peak)]||"";
+    const line=points.map((point,i)=>xAt(i).toFixed(1)+","+yAt(point.value).toFixed(1)).join(" ");
+    const area=line+" "+xAt(points.length-1).toFixed(1)+","+(h-bottom)+" "+xAt(0).toFixed(1)+","+(h-bottom);
+    const dots=points.map((point,i)=>point.value>0?'<circle cx="'+xAt(i).toFixed(1)+'" cy="'+yAt(point.value).toFixed(1)+'" r="3.2"><title>'+esc(point.label)+" · "+money(point.value,currency)+'</title></circle>':"").join("");
+    const marks=[0, Math.floor((points.length-1)/2), points.length-1].filter((v,i,arr)=>arr.indexOf(v)===i);
+    const axis=marks.map(i=>'<text x="'+xAt(i).toFixed(1)+'" y="'+(h-8)+'" text-anchor="'+(i===0?"start":i===points.length-1?"end":"middle")+'">'+esc(points[i].label)+'</text>').join("");
+    const peak=points.reduce((best,point)=>point.value>best.value?point:best, points[0]);
     return '<svg class="sales-line" viewBox="0 0 '+w+' '+h+'" role="img" aria-label="Sales chart">'
       +'<defs><linearGradient id="sales-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7eb6ff" stop-opacity=".35"/><stop offset="1" stop-color="#7eb6ff" stop-opacity="0"/></linearGradient></defs>'
+      +'<line x1="'+left+'" y1="'+(h-bottom)+'" x2="'+(w-right)+'" y2="'+(h-bottom)+'" stroke="#243041"></line>'
+      +'<text class="axis-max" x="4" y="16">'+esc(money(max,currency))+'</text>'
       +'<polygon points="'+area+'" fill="url(#sales-fill)"></polygon>'
-      +'<polyline points="'+line+'" fill="none" stroke="#8ec2ff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"></polyline>'
-      +dots+axis+'</svg><p class="chart-note">Highest '+esc(peakAt)+' · '+money(peak,currency)+'</p>';
+      +'<polyline points="'+line+'" fill="none" stroke="#8ec2ff" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"></polyline>'
+      +dots+axis+'</svg><p class="chart-note">Highest '+esc(peak.label)+' · '+money(peak.value,currency)+'</p>';
   }
   function paintChrome(){
     const c=state.store?.currency||"USD";

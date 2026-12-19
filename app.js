@@ -137,6 +137,12 @@ function openPage(page){
 }
 
 $("range-select").onchange=async e=>{state.range=Number(e.target.value);await loadData();render()};
+document.querySelectorAll("#range-chips button").forEach(btn=>btn.onclick=async()=>{
+  state.range=Number(btn.dataset.range);
+  if($("range-select")) $("range-select").value=String(state.range);
+  await loadData();
+  render();
+});
 $("refresh-btn").onclick=async()=>{await loadAll();toast("Dashboard refreshed")};
 if($("store-select"))$("store-select").onchange=async e=>{
   const id=e.target.value;if(!id||id==="No store")return;
@@ -316,10 +322,12 @@ function render(){
   document.body.classList.remove("is-loading");
   const s=summary(),currency=state.store?.currency||"USD";
   if($("range-note")){
-    const start=isoStart(state.range), end=storeToday();
+    const start=isoStart(Math.min(state.range,3650)), end=storeToday();
     const fmt=d=>new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",timeZone:"UTC"}).format(new Date(d+"T12:00:00Z"));
-    $("range-note").textContent=(state.range===1?"Today":"Last "+state.range+" days")+" · "+(start===end?fmt(end):fmt(start)+"–"+fmt(end))+" · "+zoneLabel();
+    const name=state.range<=1?"Today":state.range===7?"Week":state.range===30?"30 days":state.range===90?"3 months":state.range===365?"Year":state.range>=3000?"All time":"Last "+state.range+" days";
+    $("range-note").textContent=name+" · "+(start===end?fmt(end):fmt(start)+"–"+fmt(end))+" · "+zoneLabel();
   }
+  document.querySelectorAll("#range-chips button").forEach(b=>b.classList.toggle("active", Number(b.dataset.range)===Number(state.range)));
   const rebills=rebillSummary();
   const withRebills=s.profit+rebills.amount;
   $("hero-profit").textContent=money(s.profit,currency);
@@ -805,7 +813,7 @@ function platformAgg(){
 }
 function renderPlatforms(){
   const arr=platformAgg();
-  $("platform-cards").innerHTML=arr.length?arr.map(p=>'<div class="platform-card"><div class="platform-title"><b class="provider-name">'+providerIcon(p.provider)+' '+esc(p.provider)+'</b><span>'+money(p.spend)+' spend</span></div><div class="platform-value">'+(p.spend?p.revenue/p.spend:0).toFixed(2)+'×</div><div class="platform-sub"><span>reported ROAS</span><span>'+Math.round(p.purchases)+' purchases</span></div></div>').join(""):'<div class="empty">No ad platforms connected yet.</div>';
+  $("platform-cards").innerHTML=arr.length?arr.map(p=>'<div class="platform-card"><div class="platform-main"><b class="provider-name">'+providerIcon(p.provider)+' '+esc(p.provider)+'</b><span>'+money(p.spend)+' spent</span></div><div class="platform-stats"><b>'+(p.spend?p.revenue/p.spend:0).toFixed(2)+'×</b><span>ROAS</span></div><div class="platform-stats"><b>'+Math.round(p.purchases)+'</b><span>Purchases</span></div></div>').join(""):'<div class="empty">No ad platforms connected yet.</div>';
 }
 
 function adAccountsForCurrentRange(){
