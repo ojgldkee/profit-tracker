@@ -7,7 +7,7 @@
   <title>Profit Tracker</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css"/>
   <link rel="stylesheet" href="./styles.css?v=26"/>
-  <link rel="stylesheet" href="./type.css?v=36"/>
+  <link rel="stylesheet" href="./type.css?v=38"/>
 </head>
 <body>
 <div id="toast"></div>
@@ -61,6 +61,7 @@
       <button data-page="products"><i class="fa-solid fa-box"></i><span>Products</span></button>
       <button data-page="expenses"><i class="fa-solid fa-wallet"></i><span>Expenses</span></button>
       <button data-page="settings"><i class="fa-solid fa-gear"></i><span>Settings</span></button>
+      <button data-page="shopify"><i class="fa-brands fa-shopify"></i><span>Shopify app</span></button>
     </nav>
     <div class="sidebar-bottom">
       <div class="sync-health"><span id="health-dot"></span><div><b id="health-title">Not synced</b><small id="health-sub">Connect data sources</small></div></div>
@@ -274,10 +275,18 @@
             <label id="every-days-label" class="hidden">Every how many days<input name="everyDays" type="number" min="1" step="1" value="30"></label>
             <label>First bill date<input name="day" type="date"></label>
             <label>Category<select name="category">
-              <option>software</option><option>shopify</option><option>app</option><option>email</option>
-              <option>processing</option><option>fulfillment</option><option>contractor</option><option>creative</option><option>other</option>
+              <option value="software">Software</option>
+              <option value="shopify">Shopify</option>
+              <option value="app">App</option>
+              <option value="email">Email</option>
+              <option value="processing">Processing</option>
+              <option value="fulfillment">Fulfillment</option>
+              <option value="contractor">Contractor</option>
+              <option value="creative">Creative</option>
+              <option value="other">Other</option>
             </select></label>
-            <button class="primary large" type="submit">Save fee</button>
+            <button class="primary large span2" id="expense-submit" type="submit">Save fee</button>
+            <button class="secondary large span2 hidden" id="expense-cancel-edit" type="button">Cancel edit</button>
           </form>
         </article>
         <article class="card">
@@ -333,7 +342,7 @@
         <div class="connected-store-main">
           <div class="platform-icon shopify brand-logo"><i class="fa-brands fa-shopify"></i></div>
           <div>
-            <p class="kicker">SHOPIFY STORE</p>
+            <p class="kicker">SHOPIFY APP</p>
             <h2 id="connected-store-name">Store connected</h2>
             <p id="connected-store-domain" class="muted"></p>
           </div>
@@ -363,7 +372,7 @@
         <article id="shopify-card" class="card integration-card featured">
           <div class="integration-top">
             <div class="platform-icon shopify brand-logo"><i class="fa-brands fa-shopify"></i></div>
-            <div><p class="kicker">STEP 1 · COMMERCE</p><h2>Shopify</h2><p>Orders, refunds, product costs, payment fees, customers and subscriptions.</p></div>
+            <div><p class="kicker">SHOPIFY APP</p><h2>Shopify app</h2><p>This is the app Profit Tracker uses to read orders, refunds, products and fees. Paste the Client ID and Client secret from your app in the Shopify Dev Dashboard.</p></div>
             <span id="shopify-status" class="status-badge">Not connected</span>
           </div>
 
@@ -484,7 +493,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"></script>
 <script src="./app.js?v=26"></script>
-<script src="./expenses.js?v=34"></script>
+<script src="./expenses.js?v=38"></script>
 <script src="./economics.js?v=35"></script>
 <script src="./truth.js?v=37"></script>
 </body>

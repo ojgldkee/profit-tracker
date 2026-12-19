@@ -65,3 +65,57 @@ td{font-size:18px!important;padding:16px 14px!important}
   .profit-board{grid-template-columns:1fr!important}
 }
 
+
+.app{grid-template-columns:320px minmax(0,1fr)!important}
+.sidebar{padding:28px 18px 20px!important}
+.sidebar nav{gap:10px!important}
+.sidebar nav button{
+  min-height:58px!important;
+  padding:10px 12px!important;
+  border-radius:16px!important;
+  gap:14px!important;
+  border:1px solid transparent!important;
+  color:#d5deea!important;
+}
+.sidebar nav button span{font-size:17px!important;font-weight:650;letter-spacing:0}
+.sidebar nav button i{
+  width:40px!important;height:40px!important;
+  display:grid!important;place-items:center;
+  border-radius:12px!important;
+  background:#1b2430!important;
+  color:#e7eef8!important;
+  font-size:16px!important;
+  flex:none;
+}
+.sidebar nav button:hover{background:#141b26!important}
+.sidebar nav button:hover i{background:#243246!important}
+.sidebar nav button.active{
+  background:#122033!important;
+  border-color:#31598f!important;
+  color:#fff!important;
+}
+.sidebar nav button.active i{background:#2f6fed!important;color:#fff!important}
+.main{padding:40px 44px 90px!important}
+.card{padding:28px!important;margin-bottom:20px!important}
+.grid2{gap:20px!important}
+.form-grid{gap:18px!important}
+.form-grid label{font-size:16px!important;letter-spacing:0!important;text-transform:none!important}
+.form-grid input,.form-grid select,input[type="number"],input[type="date"]{min-height:56px!important;font-size:18px!important;border-radius:14px!important}
+input[type="number"]::-webkit-outer-spin-button,input[type="number"]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+input[type="number"]{-moz-appearance:textfield;appearance:textfield}
+#expense-form .span2,#cost-form button,#shopify-form .large{grid-column:1 / -1}
+.fee-row{align-items:center!important;gap:18px!important;padding:18px 18px!important}
+.fee-side{display:flex;align-items:center;gap:10px;flex:none}
+.fee-side b{font-size:22px!important}
+.fee-edit,.fee-remove{min-height:44px;padding:0 16px;border-radius:12px;font-size:16px;font-weight:700;cursor:pointer}
+.fee-edit{border:1px solid #31445f;background:#172233;color:#d7e6ff}
+.fee-remove{border:1px solid #6a343c;background:#2a1518;color:#ffc1c5}
+.fee-edit:hover{border-color:#6ea2ff}
+.fee-remove:hover{border-color:#ff8d96}
+#shopify-card,#shopify-connected-summary{border-color:#245c3a}
+#shopify-card .help-box{margin:8px 0 18px}
+@media(max-width:900px){
+  .app{grid-template-columns:1fr!important}
+  .sidebar nav button i{width:34px!important;height:34px!important}
+  .fee-side{flex-wrap:wrap;justify-content:flex-end}
+}

@@ -485,6 +485,40 @@ Deno.serve(async (req) => {
     return json({ok:true,expense:ins.data});
   }
 
+  if (action === "updateExpense") {
+    const label = String(body.label||"").trim();
+    const amount = num(body.amount);
+    const category = String(body.category||"other");
+    if (!label || amount < 0) return json({error:"Name and amount are required"},400);
+    const patch:any = {label, amount, category};
+    if (body.day) patch.day = String(body.day).slice(0,10);
+    const series = String(body.series_id||"");
+    const id = String(body.id||"");
+    if (series) {
+      const upd = await admin.from("expenses").update({label, amount, category}).eq("store_id", store.id).like("notes", "series:"+series+"|%");
+      if (upd.error) return json({error:upd.error.message},500);
+      return json({ok:true});
+    }
+    if (!id) return json({error:"Missing bill"},400);
+    const upd = await admin.from("expenses").update(patch).eq("store_id", store.id).eq("id", id);
+    if (upd.error) return json({error:upd.error.message},500);
+    return json({ok:true});
+  }
+
+  if (action === "deleteExpense") {
+    const series = String(body.series_id||"");
+    const id = String(body.id||"");
+    if (series) {
+      const del = await admin.from("expenses").delete().eq("store_id", store.id).like("notes", "series:"+series+"|%");
+      if (del.error) return json({error:del.error.message},500);
+      return json({ok:true});
+    }
+    if (!id) return json({error:"Missing bill"},400);
+    const del = await admin.from("expenses").delete().eq("store_id", store.id).eq("id", id);
+    if (del.error) return json({error:del.error.message},500);
+    return json({ok:true});
+  }
+
   if (action === "importAds") {
     const provider = String(body.provider || "manual").toLowerCase().trim();
     const accountId = String(body.account_id || "manual");
