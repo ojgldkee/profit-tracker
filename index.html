@@ -7,7 +7,7 @@
   <title>Profit Tracker</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css"/>
   <link rel="stylesheet" href="./styles.css?v=26"/>
-  <link rel="stylesheet" href="./type.css?v=43"/>
+  <link rel="stylesheet" href="./type.css?v=44"/>
 </head>
 <body>
 <div id="toast"></div>
@@ -169,6 +169,22 @@
           <select id="ad-account-filter" aria-label="Choose one advertising account"><option value="">Loading ad accounts…</option></select>
         </label>
         <button class="secondary" data-jump="settings">+ Add ad source</button>
+      </div>
+      <div class="ad-finder">
+        <label class="ad-search">
+          <i class="fa-solid fa-magnifying-glass"></i>
+          <input id="ad-search" type="search" placeholder="Describe what you're looking for" autocomplete="off">
+        </label>
+        <select id="ad-campaign-filter" aria-label="Campaign"><option value="">All campaigns</option></select>
+        <select id="ad-set-filter" aria-label="Ad set"><option value="">All ad sets</option></select>
+        <select id="ad-sort" aria-label="Sort ads">
+          <option value="spend">Spend high to low</option>
+          <option value="cpm-desc">CPM high to low</option>
+          <option value="cpm-asc">CPM low to high</option>
+          <option value="ctr">CTR high to low</option>
+          <option value="cpc">CPC low to high</option>
+        </select>
+        <p id="ad-result-count" class="ad-result-count"></p>
       </div>
       <div class="metric-grid" id="ads-metrics"></div>
       <article class="card">
@@ -511,7 +527,7 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"></script>
-<script src="./app.js?v=29"></script>
+<script src="./app.js?v=30"></script>
 <script src="./expenses.js?v=40"></script>
 <script src="./economics.js?v=35"></script>
 <script src="./truth.js?v=40"></script>

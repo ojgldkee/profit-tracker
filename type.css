@@ -225,3 +225,12 @@ body.is-loading .page.active{opacity:.45;pointer-events:none;transition:opacity 
   .creative-card{grid-template-columns:160px minmax(0,1fr)!important}
   .fee-editor{grid-template-columns:1fr 1fr}
 }
+
+.ad-finder{display:grid;grid-template-columns:minmax(280px,1.6fr) minmax(180px,1fr) minmax(180px,1fr) minmax(190px,.8fr);gap:12px;margin:0 0 16px;align-items:center}
+.ad-search{display:flex;align-items:center;gap:12px;min-height:56px;padding:0 16px;border-radius:16px;border:1px solid #314155;background:#121820}
+.ad-search i{color:#9db0c8;font-size:16px}
+.ad-search input{flex:1;min-width:0;border:0;background:transparent;color:#fff;font-size:18px;outline:none}
+.ad-search input::placeholder{color:#8ea0b4}
+.ad-finder select{min-height:56px;border-radius:16px;border:1px solid #314155;background:#121820;color:#e7eef8;font-size:16px;padding:0 14px}
+.ad-result-count{grid-column:1 / -1;margin:0;color:#b7c3d1;font-size:16px}
+@media(max-width:1100px){.ad-finder{grid-template-columns:1fr 1fr}}
