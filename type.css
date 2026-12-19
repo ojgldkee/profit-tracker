@@ -194,3 +194,34 @@ body.is-loading .page.active{opacity:.45;pointer-events:none;transition:opacity 
 @media(max-width:900px){.month-board{grid-template-columns:1fr}}
 
 #load-state{display:none!important}
+
+.comparison span{font-size:15px!important;letter-spacing:.04em!important}
+.comparison b{font-size:24px!important}
+.comparison small{font-size:16px!important;line-height:1.4!important}
+.metric small,.alert p,.alert b,.list-row small,td small,.muted,.hero-sub,.trend-mini>span,.mini-stat span,.creative-head small,.creative-kpis span,.creative-tags span,.decision-note span,.decision-note b,.coverage span,.coverage small,.platform-sub,.platform-title span{
+  font-size:16px!important;line-height:1.45!important
+}
+.alert b{font-size:18px!important}
+.trend-mini>b,.mini-stat b,.creative-kpis b{font-size:22px!important}
+.creative-grid{grid-template-columns:1fr!important;gap:18px!important}
+.creative-card{grid-template-columns:240px minmax(0,1fr)!important;min-height:260px!important;align-items:stretch}
+.creative-media{min-height:260px!important}
+.creative-head b{font-size:22px!important;max-width:none!important}
+.creative-kpis{grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:10px!important}
+.creative-kpis div{padding:14px!important}
+.creative-tags span{padding:8px 10px!important}
+.decision-note{padding:14px 16px!important}
+.creative-placeholder{font-size:18px!important;letter-spacing:.08em}
+.fee-block{display:flex;flex-direction:column;gap:0;margin-bottom:10px}
+.fee-block .fee-row{margin:0}
+.fee-editor{display:grid;grid-template-columns:1.4fr .7fr .9fr .9fr;gap:12px;padding:16px;background:#101820;border:1px solid #31445f;border-top:0;border-radius:0 0 16px 16px}
+.fee-block.open .fee-row{border-radius:16px 16px 0 0}
+.fee-editor label{display:flex;flex-direction:column;gap:6px;font-size:15px!important;color:#c5d0dc;font-weight:700}
+.fee-editor input,.fee-editor select{min-height:48px;border-radius:12px;border:1px solid #3a4b63;background:#17202b;color:#fff;font-size:17px;padding:0 12px}
+.fee-editor-wide{grid-column:1 / -1}
+.fee-editor-actions{grid-column:1 / -1;display:flex;gap:10px}
+.fee-editor-actions .primary,.fee-editor-actions .secondary{min-height:48px;padding:0 18px;border-radius:12px;font-size:16px;font-weight:750}
+@media(max-width:1100px){
+  .creative-card{grid-template-columns:160px minmax(0,1fr)!important}
+  .fee-editor{grid-template-columns:1fr 1fr}
+}

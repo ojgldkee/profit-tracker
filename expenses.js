@@ -69,26 +69,66 @@
     const names = {software:"Software",shopify:"Shopify",shopify_app:"Shopify app",ai:"AI",app:"App",email:"Email",ads:"Ad tools",processing:"Processing",fulfillment:"Fulfillment",shipping:"Shipping",hosting:"Hosting",design:"Design",contractor:"Contractor",creative:"Creative",banking:"Banking",other:"Other"};
     return names[key] || key.charAt(0).toUpperCase()+key.slice(1);
   }
-  let editing = null;
-  function setEditing(item){
-    editing = item;
+  let openEdit = null;
+  const categories = [["software","Software"],["shopify","Shopify"],["shopify_app","Shopify app"],["ai","AI"],["app","App"],["email","Email"],["ads","Ad tools"],["processing","Processing"],["fulfillment","Fulfillment"],["shipping","Shipping"],["hosting","Hosting"],["design","Design"],["contractor","Contractor"],["creative","Creative"],["banking","Banking"],["other","Other"]];
+  const cadences = [["monthly","Monthly"],["weekly","Weekly"],["biweekly","Every 2 weeks"],["quarterly","Quarterly"],["yearly","Yearly"],["custom","Custom"],["once","One time"]];
+  function options(list, selected){
+    return list.map(([value,label])=>'<option value="'+value+'"'+(value===selected?" selected":"")+'>'+label+'</option>').join("");
+  }
+  function editorHtml(item){
+    return '<form class="fee-editor">'
+      +'<label>Name<input name="label" value="'+esc(item.label||"")+'" required></label>'
+      +'<label>Amount<input name="amount" type="number" min="0" step="0.01" value="'+esc(item.amount??"")+'" required></label>'
+      +'<label>How often<select name="cadence">'+options(cadences, item.cadence||"monthly")+'</select></label>'
+      +'<label>First bill date<input name="day" type="date" value="'+esc(item.day||"")+'"></label>'
+      +'<label class="fee-editor-wide">Category<select name="category">'+options(categories, item.category||"software")+'</select></label>'
+      +'<div class="fee-editor-actions"><button type="submit" class="primary">Save changes</button><button type="button" class="secondary fee-cancel">Cancel</button></div>'
+      +'</form>';
+  }
+  function feeBlock(row, item){
+    const open = openEdit && openEdit.kind===item.kind && openEdit.id===item.id;
+    return '<div class="fee-block'+(open?" open":"")+'">'+row+(open?editorHtml(item):"")+'</div>';
+  }
+  function resetCreateForm(){
+    const form = $("expense-form");
     const submit = $("expense-submit");
     const cancel = $("expense-cancel-edit");
-    if(submit) submit.textContent = item ? "Save changes" : "Save fee";
-    cancel?.classList.toggle("hidden", !item);
-    const form = $("expense-form");
+    if(submit) submit.textContent = "Save fee";
+    cancel?.classList.add("hidden");
     if(!form) return;
-    if(!item){ form.reset(); if($("expense-cadence")) $("expense-cadence").value="monthly"; $("every-days-label")?.classList.add("hidden"); return; }
-    form.label.value = item.label||"";
-    form.amount.value = item.amount ?? "";
-    if(form.category) form.category.value = item.category || "software";
-    if(form.cadence){
-      form.cadence.value = item.cadence || "once";
-      $("every-days-label")?.classList.toggle("hidden", form.cadence.value!=="custom");
+    form.reset();
+    if($("expense-cadence")) $("expense-cadence").value="monthly";
+    $("every-days-label")?.classList.add("hidden");
+  }
+  async function saveFee(current, fields){
+    const {label, amount, day, how, category, everyDays} = fields;
+    const sameSchedule = current && current.kind==="series" && how===current.cadence && day===(current.day||day) && String(Number(current.every)||0)===String(Number(everyDays)||0);
+    if(current && current.kind==="once" && how==="once"){
+      const patch = {label, amount, category, day};
+      const direct = await sb.from("expenses").update(patch).eq("store_id", state.store.id).eq("id", current.id);
+      if(direct.error) await invoke("updateExpense", {id:current.id, ...patch});
+      toast("Bill updated");
+    }else if(sameSchedule){
+      const patch = {label, amount, category};
+      const direct = await sb.from("expenses").update(patch).eq("store_id", state.store.id).like("notes", "series:"+current.id+"|%");
+      if(direct.error) await invoke("updateExpense", {series_id:current.id, ...patch});
+      toast("Subscription updated");
+    }else{
+      if(current) await wipe(current.kind, current.id);
+      if(how==="once"){
+        await invoke("addExpense", {label, amount, day, category, notes:null});
+        toast(current ? "Bill updated" : "Expense added");
+      }else{
+        const id = "s"+Date.now().toString(36);
+        const dates = repeatDates(day, how, everyDays);
+        const notes = "series:"+id+"|"+how+"|"+(Number(everyDays)||0);
+        toast("Saving "+dates.length+" bills…");
+        for(const d of dates){
+          await invoke("addExpense", {label, amount, day:d, category, notes});
+        }
+        toast(label+" saved · "+cadenceText(how, everyDays));
+      }
     }
-    if(form.everyDays && item.every) form.everyDays.value = item.every;
-    if(form.day) form.day.value = item.day || "";
-    form.scrollIntoView({behavior:"smooth", block:"center"});
   }
   async function wipe(kind, id){
     if(kind==="series"){
@@ -120,9 +160,9 @@
       const days = s.days.slice().sort();
       const next = days.find(d=>d>=today) || days[days.length-1] || "";
       const hits = days.filter(d=>d>=start && d<=end).length;
-      return '<div class="list-row fee-row"><div><b>'+esc(s.label)+'</b><small>'+esc(cadenceText(s.cadence, s.every))+' · '+esc(niceCat(s.category))+' · next '+esc(next)+' · '+hits+' in this range</small></div><div class="fee-side"><b>'+money(s.amount,c)+'</b><button type="button" class="fee-edit" data-kind="series" data-id="'+esc(s.id)+'">Edit</button><button type="button" class="fee-remove" data-kind="series" data-id="'+esc(s.id)+'">Remove</button></div></div>';
+      return feeBlock('<div class="list-row fee-row"><div><b>'+esc(s.label)+'</b><small>'+esc(cadenceText(s.cadence, s.every))+' · '+esc(niceCat(s.category))+' · next '+esc(next)+' · '+hits+' in this range</small></div><div class="fee-side"><b>'+money(s.amount,c)+'</b><button type="button" class="fee-edit" data-kind="series" data-id="'+esc(s.id)+'">Edit</button><button type="button" class="fee-remove" data-kind="series" data-id="'+esc(s.id)+'">Remove</button></div></div>', {kind:"series", id:s.id, label:s.label, amount:s.amount, category:s.category, cadence:s.cadence, every:s.every, day:days[0]||""});
     }).join("");
-    const singles = once.map(x=>'<div class="list-row fee-row"><div><b>'+esc(x.label)+'</b><small>'+esc(x.day)+' · One time · '+esc(niceCat(x.category))+'</small></div><div class="fee-side"><b>'+money(x.amount,c)+'</b><button type="button" class="fee-edit" data-kind="once" data-id="'+esc(x.id)+'">Edit</button><button type="button" class="fee-remove" data-kind="once" data-id="'+esc(x.id)+'">Remove</button></div></div>').join("");
+    const singles = once.map(x=>feeBlock('<div class="list-row fee-row"><div><b>'+esc(x.label)+'</b><small>'+esc(x.day)+' · One time · '+esc(niceCat(x.category))+'</small></div><div class="fee-side"><b>'+money(x.amount,c)+'</b><button type="button" class="fee-edit" data-kind="once" data-id="'+esc(x.id)+'">Edit</button><button type="button" class="fee-remove" data-kind="once" data-id="'+esc(x.id)+'">Remove</button></div></div>', {kind:"once", id:x.id, label:x.label, amount:x.amount, category:x.category, cadence:"once", day:x.day})).join("");
     const list = $("expense-list");
     if(list) list.innerHTML = (cards||singles) ? cards+singles : '<div class="empty">No fees yet. Add Shopify, an app, or any other bill above.</div>';
   };
@@ -136,27 +176,45 @@
     const kind = btn.dataset.kind;
     const id = btn.dataset.id;
     if(editBtn){
-      if(kind==="series"){
-        const s = groups().series.find(x=>x.id===id);
-        if(!s) return;
-        const days = s.days.slice().sort();
-        setEditing({kind:"series", id:s.id, label:s.label, amount:s.amount, category:s.category, cadence:s.cadence, every:s.every, day:days[0]||""});
-      }else{
-        const row = (state.expenses||[]).find(x=>String(x.id)===String(id));
-        if(!row) return;
-        setEditing({kind:"once", id:row.id, label:row.label, amount:row.amount, category:row.category, cadence:"once", day:row.day});
-      }
+      openEdit = {kind, id};
+      renderExpenses(state.store?.currency||"USD");
       return;
     }
     const name = kind==="series" ? (groups().series.find(x=>x.id===id)?.label||"this bill") : ((state.expenses||[]).find(x=>String(x.id)===String(id))?.label||"this bill");
     if(!confirm("Remove "+name+"? This takes it off the books.")) return;
     try{
       await wipe(kind, id);
-      if(editing && editing.id===id) setEditing(null);
+      if(openEdit && openEdit.id===id) openEdit = null;
       toast("Bill removed");
       await loadData();
       render();
     }catch(err){ toast(err.message||"Could not remove that bill","bad"); }
+  });
+  list?.addEventListener("click", (e)=>{
+    if(!e.target.closest(".fee-cancel")) return;
+    openEdit = null;
+    renderExpenses(state.store?.currency||"USD");
+  });
+  list?.addEventListener("submit", async (e)=>{
+    const editor = e.target.closest?.(".fee-editor");
+    if(!editor) return;
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(editor));
+    const amount = Number(f.amount);
+    const label = String(f.label||"").trim();
+    if(!label || !(amount>=0)) return toast("Name and amount are required","bad");
+    const item = openEdit;
+    if(!item) return;
+    const current = item.kind==="series"
+      ? {...groups().series.find(x=>x.id===item.id), kind:"series", day:(groups().series.find(x=>x.id===item.id)?.days||[]).slice().sort()[0]||""}
+      : {...(state.expenses||[]).find(x=>String(x.id)===String(item.id)), kind:"once", cadence:"once"};
+    if(!current || !current.id) return;
+    try{
+      await saveFee(current, {label, amount, day:f.day||storeToday(), how:f.cadence||"monthly", category:f.category||"software", everyDays:current.every||0});
+      openEdit = null;
+      await loadData();
+      render();
+    }catch(err){ toast(err.message||"Could not save that bill","bad"); }
   });
 
   const cadence = $("expense-cadence");
@@ -177,7 +235,7 @@
     });
   });
   const form = $("expense-form");
-  $("expense-cancel-edit")?.addEventListener("click", ()=>setEditing(null));
+  $("expense-cancel-edit")?.addEventListener("click", ()=>resetCreateForm());
   if(form){
     form.onsubmit = async (e)=>{
       e.preventDefault();
@@ -185,39 +243,9 @@
       const amount = Number(f.amount);
       const label = String(f.label||"").trim();
       if(!label || !(amount>=0)) return toast("Name and amount are required","bad");
-      const day = f.day || storeToday();
-      const how = f.cadence || "monthly";
-      const category = f.category || "software";
       try{
-        const current = editing;
-        const sameSchedule = current && current.kind==="series" && how===current.cadence && day===(current.day||day) && String(Number(current.every)||0)===String(Number(f.everyDays)||0);
-        if(current && current.kind==="once" && how==="once"){
-          const patch = {label, amount, category, day};
-          const direct = await sb.from("expenses").update(patch).eq("store_id", state.store.id).eq("id", current.id);
-          if(direct.error) await invoke("updateExpense", {id:current.id, ...patch});
-          toast("Bill updated");
-        }else if(sameSchedule){
-          const patch = {label, amount, category};
-          const direct = await sb.from("expenses").update(patch).eq("store_id", state.store.id).like("notes", "series:"+current.id+"|%");
-          if(direct.error) await invoke("updateExpense", {series_id:current.id, ...patch});
-          toast("Subscription updated");
-        }else{
-          if(current) await wipe(current.kind, current.id);
-          if(how==="once"){
-            await invoke("addExpense", {label, amount, day, category, notes:null});
-            toast(current ? "Bill updated" : "Expense added");
-          }else{
-            const id = "s"+Date.now().toString(36);
-            const dates = repeatDates(day, how, f.everyDays);
-            const notes = "series:"+id+"|"+how+"|"+(Number(f.everyDays)||0);
-            toast("Saving "+dates.length+" bills…");
-            for(const d of dates){
-              await invoke("addExpense", {label, amount, day:d, category, notes});
-            }
-            toast(label+" saved · "+cadenceText(how, f.everyDays));
-          }
-        }
-        setEditing(null);
+        await saveFee(null, {label, amount, day:f.day||storeToday(), how:f.cadence||"monthly", category:f.category||"software", everyDays:f.everyDays});
+        resetCreateForm();
         await loadData();
         render();
       }catch(err){
