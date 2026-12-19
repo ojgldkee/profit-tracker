@@ -1,0 +1,45 @@
+/* Readable type for desktop. Loaded after styles.css so these sizes win. */
+html{font-size:20px}
+body{font-size:18px!important;line-height:1.5!important}
+.app{grid-template-columns:280px minmax(0,1fr)!important}
+.sidebar nav button,.sidebar nav button span{font-size:18px!important}
+.brand b{font-size:22px!important}
+.brand small{font-size:15px!important}
+.kicker,.label,.metric span,.comparison span,.legend,th,.provider,.signal,.status-badge,
+.fee-grid label,.product-price-row label,.product-total span,.trend-mini>span,.coverage span,
+.connected-store-facts span,.creative-kpis span,.decision-note b,.drawer-sources b,.drawer-sources span,
+.platform-title span,.platform-sub,.sync-health small,.freshness-badge,.ad-account-control,
+.site-price span,.supplier-top span,.profit-pair span,.product-price-row label{
+  font-size:15px!important;letter-spacing:.03em}
+.topbar h1{font-size:48px!important}
+.card h2{font-size:30px!important}
+.hero-value{font-size:68px!important}
+.metric b,.platform-value,.profit-health b,.site-price b{font-size:34px!important}
+.comparison b,.metric small,.muted,.hero-sub,td,td b,.water-row span,.water-row b,
+.form-grid label,.top-actions select,.secondary,.primary,.list-row b,.list-row small,
+.integration-row b,.integration-row small,.alert p,.alert b,.empty,.toast,.big-copy,
+.help-box p,.help-box li,.setup-banner span,.setup-banner b,.ad-cell small,.ad-copy{
+  font-size:18px!important}
+th{font-size:15px!important;padding:14px!important}
+td{font-size:18px!important;padding:16px 14px!important}
+.form-grid input,.form-grid select,.fee-grid input[type="number"],.top-actions select{
+  font-size:18px!important;min-height:52px}
+.sidebar nav button{padding:16px 16px!important}
+.preset-row{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0 18px}
+.preset-row button{font-size:17px!important;min-height:48px;padding:10px 16px;border-radius:999px;border:1px solid var(--line);background:#141a22;color:var(--text);font-weight:700;cursor:pointer}
+.preset-row button:hover{border-color:#7eabff}
+.expense-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.expense-summary article{background:#121820;border:1px solid var(--line);border-radius:16px;padding:18px 18px 16px}
+.expense-summary span{display:block;color:#c5ced8;font-size:16px!important;font-weight:700}
+.expense-summary b{display:block;margin-top:8px;font-size:36px!important;font-variant-numeric:tabular-nums}
+.expense-summary small{display:block;margin-top:6px;color:#9aa6b4;font-size:16px!important}
+.primary.large{min-height:54px;font-size:18px!important}
+@media(max-width:900px){
+  body{font-size:17px!important}
+  .sidebar nav button,.sidebar nav button span{font-size:14px!important}
+  .topbar h1{font-size:34px!important}
+  .hero-value{font-size:46px!important}
+  .metric b{font-size:28px!important}
+  .expense-summary{grid-template-columns:1fr}
+  .card h2{font-size:26px!important}
+}
