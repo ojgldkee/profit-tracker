@@ -7,7 +7,7 @@
   <title>Profit Tracker</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css"/>
   <link rel="stylesheet" href="./styles.css?v=26"/>
-  <link rel="stylesheet" href="./type.css?v=38"/>
+  <link rel="stylesheet" href="./type.css?v=39"/>
 </head>
 <body>
 <div id="toast"></div>
@@ -61,7 +61,6 @@
       <button data-page="products"><i class="fa-solid fa-box"></i><span>Products</span></button>
       <button data-page="expenses"><i class="fa-solid fa-wallet"></i><span>Expenses</span></button>
       <button data-page="settings"><i class="fa-solid fa-gear"></i><span>Settings</span></button>
-      <button data-page="shopify"><i class="fa-brands fa-shopify"></i><span>Shopify app</span></button>
     </nav>
     <div class="sidebar-bottom">
       <div class="sync-health"><span id="health-dot"></span><div><b id="health-title">Not synced</b><small id="health-sub">Connect data sources</small></div></div>
@@ -227,7 +226,18 @@
 
     <section id="page-products" class="page">
       <div id="product-summary" class="metric-grid"></div>
-      <div id="product-grid" class="product-grid"></div>
+      <div class="product-toolbar">
+        <input id="product-search" type="search" placeholder="Search products" autocomplete="off">
+        <div class="product-filters" id="product-filters">
+          <button type="button" data-filter="sold" class="active">Sold</button>
+          <button type="button" data-filter="missing">Missing cost</button>
+          <button type="button" data-filter="all">All</button>
+        </div>
+      </div>
+      <div class="product-layout">
+        <div id="product-grid" class="product-list"></div>
+        <article id="product-detail" class="card product-detail"></article>
+      </div>
     </section>
 
     <section id="page-expenses" class="page">
@@ -252,7 +262,8 @@
           <p class="muted">Shopify, apps, Klaviyo, Reign, a bookkeeper. Weekly, every two weeks, monthly, quarterly, yearly, or your own cycle. One-time bills stay one-time.</p>
           <div class="preset-row" id="expense-presets">
             <button type="button" data-preset="Shopify plan" data-cat="shopify">Shopify plan</button>
-            <button type="button" data-preset="Shopify apps" data-cat="app">Shopify apps</button>
+            <button type="button" data-preset="Shopify app" data-cat="shopify_app">Shopify app</button>
+            <button type="button" data-preset="AI tools" data-cat="ai">AI</button>
             <button type="button" data-preset="Klaviyo" data-cat="email">Klaviyo</button>
             <button type="button" data-preset="Reign" data-cat="software">Reign</button>
             <button type="button" data-preset="SMS tool" data-cat="email">SMS</button>
@@ -277,12 +288,19 @@
             <label>Category<select name="category">
               <option value="software">Software</option>
               <option value="shopify">Shopify</option>
+              <option value="shopify_app">Shopify app</option>
+              <option value="ai">AI</option>
               <option value="app">App</option>
               <option value="email">Email</option>
+              <option value="ads">Ad tools</option>
               <option value="processing">Processing</option>
               <option value="fulfillment">Fulfillment</option>
+              <option value="shipping">Shipping</option>
+              <option value="hosting">Hosting</option>
+              <option value="design">Design</option>
               <option value="contractor">Contractor</option>
               <option value="creative">Creative</option>
+              <option value="banking">Banking</option>
               <option value="other">Other</option>
             </select></label>
             <button class="primary large span2" id="expense-submit" type="submit">Save fee</button>
@@ -493,8 +511,8 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"></script>
 <script src="./app.js?v=26"></script>
-<script src="./expenses.js?v=38"></script>
+<script src="./expenses.js?v=39"></script>
 <script src="./economics.js?v=35"></script>
-<script src="./truth.js?v=37"></script>
+<script src="./truth.js?v=38"></script>
 </body>
 </html>

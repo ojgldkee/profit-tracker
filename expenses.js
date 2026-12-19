@@ -66,7 +66,7 @@
 
   function niceCat(value){
     const key = String(value||"other").toLowerCase();
-    const names = {software:"Software",shopify:"Shopify",app:"App",email:"Email",processing:"Processing",fulfillment:"Fulfillment",contractor:"Contractor",creative:"Creative",other:"Other"};
+    const names = {software:"Software",shopify:"Shopify",shopify_app:"Shopify app",ai:"AI",app:"App",email:"Email",ads:"Ad tools",processing:"Processing",fulfillment:"Fulfillment",shipping:"Shipping",hosting:"Hosting",design:"Design",contractor:"Contractor",creative:"Creative",banking:"Banking",other:"Other"};
     return names[key] || key.charAt(0).toUpperCase()+key.slice(1);
   }
   let editing = null;
@@ -158,22 +158,6 @@
       render();
     }catch(err){ toast(err.message||"Could not remove that bill","bad"); }
   });
-
-  const prevOpen = openPage;
-  openPage = function(page){
-    if(page==="shopify"){
-      prevOpen("settings");
-      document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("active", b.dataset.page==="shopify"));
-      $("page-title").textContent = "Shopify app";
-      $("page-kicker").textContent = "SHOPIFY APP";
-      const connected = $("shopify-connected-summary");
-      const target = connected && !connected.classList.contains("hidden") ? connected : $("shopify-card");
-      setTimeout(()=>target?.scrollIntoView({behavior:"smooth", block:"start"}), 30);
-      return;
-    }
-    prevOpen(page);
-    document.querySelectorAll('#nav button[data-page="shopify"]').forEach(b=>b.classList.remove("active"));
-  };
 
   const cadence = $("expense-cadence");
   cadence?.addEventListener("change", ()=>{

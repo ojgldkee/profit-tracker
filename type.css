@@ -119,3 +119,29 @@ input[type="number"]{-moz-appearance:textfield;appearance:textfield}
   .sidebar nav button i{width:34px!important;height:34px!important}
   .fee-side{flex-wrap:wrap;justify-content:flex-end}
 }
+
+.product-toolbar{display:flex;gap:14px;align-items:center;margin:6px 0 16px;flex-wrap:wrap}
+.product-toolbar input{flex:1;min-width:240px;min-height:56px;border-radius:14px;border:1px solid #334155;background:#10161e;color:#fff;font-size:18px;padding:0 16px}
+.product-filters{display:flex;gap:8px}
+.product-filters button{min-height:48px;padding:0 16px;border-radius:999px;border:1px solid #334155;background:#141b24;color:#d5deea;font-size:16px;font-weight:700;cursor:pointer}
+.product-filters button.active{background:#2f6fed;border-color:#2f6fed;color:#fff}
+.product-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(360px,460px);gap:18px;align-items:start}
+#product-grid.product-list{display:grid;gap:10px;align-content:start}
+.product-row{display:grid;grid-template-columns:72px minmax(0,1fr) auto;gap:14px;align-items:center;width:100%;text-align:left;background:#121820;border:1px solid #2a3340;border-radius:16px;padding:12px 14px;color:inherit;cursor:pointer}
+.product-row.active{border-color:#3d6cb5;background:#152033}
+.product-row-copy{min-width:0}
+.product-row-copy b,.product-row-copy small{display:block}
+.product-row-copy b{font-size:17px!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.product-row-copy small{margin-top:4px;color:#9aa6b4;font-size:14px!important}
+.product-row strong{font-size:18px!important;font-variant-numeric:tabular-nums}
+.product-ph{width:72px;height:72px;border-radius:14px;background:#1c2633;color:#d5deea;display:grid;place-items:center;font-size:22px;font-weight:800;position:relative;overflow:hidden;flex:none}
+.product-ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.product-detail{position:sticky;top:16px}
+.product-detail .product-card{background:transparent;border:0;padding:0;box-shadow:none}
+.product-detail-head{display:flex;gap:14px;align-items:center;margin-bottom:16px}
+.product-detail-head h2{font-size:26px!important;margin:0}
+.product-detail .product-ph{width:84px;height:84px}
+@media(max-width:1100px){
+  .product-layout{grid-template-columns:1fr}
+  .product-detail{position:static}
+}

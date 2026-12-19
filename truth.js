@@ -331,80 +331,127 @@
     }).join("")||'<tr><td colspan="8" class="empty">No Shopify orders synced.</td></tr>';
   };
 
+  let productQuery="";
+  let productFilter="sold";
+  let productOpen="";
+  function shopHost(){
+    const raw=state.store?.shop_domain || (state.integrations||[]).find(x=>x.provider==="shopify")?.external_account_id || "";
+    return String(raw).replace(/^https?:\/\//,"").split("/")[0].trim();
+  }
+  function productImage(title){
+    return (state.productImages||{})[String(title||"").trim().toLowerCase()]||"";
+  }
+  function ensureProductImages(){
+    if(state.productImagesLoaded||state.productImagesLoading) return;
+    const host=shopHost();
+    if(!host){ state.productImages={}; state.productImagesLoaded=true; return; }
+    state.productImagesLoading=true;
+    const pages=[1,2,3].map(p=>"https://"+host+"/products.json?limit=250&page="+p);
+    (async()=>{
+      const map={};
+      for(const pageUrl of pages){
+        let json=null;
+        try{ const r=await fetch(pageUrl); if(r.ok) json=await r.json(); }catch(_e){}
+        if(!json){
+          try{ const r=await fetch("https://corsproxy.io/?"+encodeURIComponent(pageUrl)); if(r.ok) json=await r.json(); }catch(_e){}
+        }
+        const products=json?.products||[];
+        for(const p of products){
+          const src=p.image?.src || p.images?.[0]?.src || "";
+          if(src && p.title) map[String(p.title).trim().toLowerCase()]=src;
+        }
+        if(products.length<250) break;
+      }
+      state.productImages=map;
+      state.productImagesLoaded=true;
+      state.productImagesLoading=false;
+      if($("page-products")?.classList.contains("active")) renderProducts(state.store?.currency||"USD");
+    })();
+  }
+  function thumb(title){
+    const src=productImage(title);
+    const letter=esc(String(title||"?").trim().charAt(0).toUpperCase()||"?");
+    return '<span class="product-ph">'+letter+(src?'<img src="'+esc(src)+'" alt="" loading="lazy">':"")+'</span>';
+  }
+
   renderProducts=function(c){
-    const cards=productGroups().filter(p=>!vipText(p.title));
+    ensureProductImages();
+    $("product-truth")?.remove();
+    const all=productGroups().filter(p=>!vipText(p.title));
     const missing=supplierGap();
-    const known=cards.filter(p=>p.cost!=null || supplierUnit(p.title)!=null);
-    const profitTotal=cards.reduce((s,p)=>{
+    const known=all.filter(p=>p.cost!=null || supplierUnit(p.title)!=null);
+    const profitTotal=all.reduce((s,p)=>{
       const cost=p.cost!=null?p.cost:(supplierUnit(p.title)==null?null:supplierUnit(p.title)*p.units);
       if(cost==null) return s;
       return s+(p.revenue-cost);
     },0);
     if($("product-summary")){
       $("product-summary").innerHTML=[
-        metric("Products",String(cards.length),"VIP products are not in this list"),
+        metric("Products",String(all.length),"Click one to edit the supplier price"),
         metric("With a cost",String(known.length),missing.length?missing.length+" still missing":"Every sold product has a cost"),
-        metric("Order revenue",money(cards.reduce((s,p)=>s+n(p.revenue),0),c),"What customers paid, after discounts and refunds"),
-        metric("Profit after supplier",money(profitTotal,c),"Order revenue minus supplier cost. Not list price.")
+        metric("Order revenue",money(all.reduce((s,p)=>s+n(p.revenue),0),c),"What customers paid"),
+        metric("Profit after supplier",money(profitTotal,c),"Order revenue minus supplier cost")
       ].join("");
     }
     const vip=vipPicture();
     const adOrders=Math.max(1,(state.orders||[]).filter(o=>!isVipOrder(o)&&!isRenewal(o)).length);
-    let matchedSpend=0;
-    const rows=cards.filter(p=>p.revenue||p.orders||p.units).map(p=>{
-      const cost=p.cost!=null?p.cost:(supplierUnit(p.title)==null?null:supplierUnit(p.title)*p.units);
-      const ad=spendForTitle(p.title);
-      if(ad.matched) matchedSpend+=ad.spend;
-      const before=cost==null?null:p.revenue-cost-ad.spend;
-      const vipShare=vip.expected*(p.orders?p.orders/adOrders:0);
-      const after=before==null?null:before+vipShare;
-      return {p,cost,ad,before,vipShare,after};
-    });
-    const totalSpend=(state.ads||[]).filter(onlySelectedAccount).reduce((s,a)=>s+n(a.spend),0);
-    const unassigned=Math.max(0,totalSpend-matchedSpend);
-    let table=$("product-truth");
-    if(!table){
-      table=document.createElement("article");
-      table.id="product-truth";
-      table.className="card";
-      const grid=$("product-grid");
-      if(grid) grid.parentNode.insertBefore(table,grid);
+    const q=productQuery.trim().toLowerCase();
+    let cards=all.filter(p=>!q || String(p.title).toLowerCase().includes(q));
+    if(productFilter==="sold") cards=cards.filter(p=>p.revenue||p.orders||p.units);
+    if(productFilter==="missing") cards=cards.filter(p=>p.cost==null && supplierUnit(p.title)==null);
+    if(!productOpen || !all.some(p=>p.title===productOpen)) productOpen=cards[0]?.title||"";
+    const grid=$("product-grid");
+    if(grid){
+      grid.innerHTML=cards.length?cards.map(p=>{
+        const unit=supplierUnit(p.title);
+        const cost=p.cost!=null?p.cost:(unit==null?null:unit*p.units);
+        const profit=cost==null?null:p.revenue-cost;
+        return '<button type="button" class="product-row'+(p.title===productOpen?" active":"")+'" data-title="'+esc(p.title)+'">'
+          +thumb(p.title)
+          +'<span class="product-row-copy"><b>'+esc(p.title)+'</b><small>'+p.orders+' orders · '+p.units+' units'+(unit==null?" · no supplier price":"")+'</small></span>'
+          +'<strong class="'+(profit!=null&&profit<0?"negative":"")+'">'+(profit==null?"Not set":money(profit,c))+'</strong></button>';
+      }).join(""):'<div class="empty">'+(q?"No products match that search.":(productFilter==="sold"?"Nothing sold in this range. Switch to All to set prices ahead of time.":"No products yet."))+'</div>';
+      grid.querySelectorAll(".product-row").forEach(btn=>{
+        btn.onclick=()=>{ productOpen=btn.dataset.title; renderProducts(c); };
+      });
+      grid.querySelectorAll("img").forEach(img=>{ img.onerror=()=>img.remove(); });
     }
-    table.innerHTML='<div class="card-head"><div><p class="kicker">AFTER ADS</p><h2>Profit by product</h2></div></div>'
-      +'<p class="muted">Revenue is the money on the orders. Supplier cost uses the pack cost when you set one, otherwise the single supplier price times units. A refunded line does not keep its supplier cost. Ad spend is the spend whose campaign or ad name matches the product. Expected VIP is split across these orders and is not cash yet.</p>'
-      +'<div class="table-wrap"><table class="truth-table"><thead><tr><th>Product</th><th>Revenue</th><th>Supplier</th><th>Ad spend</th><th>Before VIP</th><th>Expected VIP</th><th>After VIP</th></tr></thead><tbody>'
-      +(rows.length?rows.map(r=>'<tr><td><b>'+esc(r.p.title)+'</b><small>'+r.p.orders+' orders · '+r.p.units+' units</small></td><td>'+money(r.p.revenue,c)+'</td><td>'+(r.cost==null?"Not set":money(r.cost,c))+'</td><td>'+(r.ad.matched?money(r.ad.spend,c):"—")+'</td><td>'+(r.before==null?"—":money(r.before,c))+'</td><td>'+money(r.vipShare,c)+'</td><td>'+(r.after==null?"—":money(r.after,c))+'</td></tr>').join(""):'<tr><td colspan="7" class="empty">No product sales in this range.</td></tr>')
-      +(unassigned>0?'<tr><td><b>Ad spend with no product name</b></td><td></td><td></td><td>'+money(unassigned,c)+'</td><td></td><td></td><td></td></tr>':"")
-      +'</tbody></table></div>';
-
-    $("product-grid").innerHTML=cards.length?cards.map(p=>{
-      const rowsCat=(state.catalog||[]).filter(r=>r.title===p.title);
-      const siteVals=rowsCat.map(r=>r.website_price).filter(v=>v!=null).map(n);
-      const site=siteVals.find(v=>v>0)??(siteVals.length?siteVals[0]:null);
-      const unit=supplierUnit(p.title);
-      const cost=p.cost!=null?p.cost:(unit==null?null:unit*p.units);
-      const profit=cost==null?null:p.revenue-cost;
-      const id=rowsCat[0]?.id||"";
-      const tiers=(state.qtyCosts||{})[p.title]||{};
-      const tierRows=Object.keys(tiers).sort((a,b)=>Number(a)-Number(b)).map(q=>'<div class="qty-line"><span>'+esc(q)+'-pack</span><b>'+money(tiers[q],c)+'</b><button type="button" class="secondary qty-remove" data-qty="'+esc(q)+'">Remove</button></div>').join("");
-      return '<article class="product-card" data-title="'+esc(p.title)+'" data-product="'+esc(id)+'" data-revenue="'+p.revenue+'" data-units="'+p.units+'">'
-        +'<p class="kicker">PRODUCT</p><h2>'+esc(p.title)+'</h2>'
-        +'<div class="site-price"><span>What customers paid</span><b>'+money(p.revenue,c)+'</b><small>Order revenue in this range. Website price is '+(site==null?"not set":money(site,c))+' and is not used for profit.</small></div>'
-        +'<div class="supplier-box"><div class="supplier-top"><span>Supplier price for 1</span><b class="supplier-readout">'+(unit==null?"Not set":money(unit,c))+'</b></div>'
-        +'<input class="supplier-input" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="0.00" value="'+(unit==null?"":unit.toFixed(2))+'" '+(id?"":"disabled")+' aria-label="Supplier price for one">'
-        +'<button class="primary supplier-save" type="button" '+(id?"":"disabled")+'>Save single price</button></div>'
-        +'<div class="qty-box"><span>Cost by quantity</span><p>A 3-pack can cost $17.50 even if one costs $8. This is the cost of the whole pack, not a per-unit price.</p>'+tierRows
-        +'<div class="qty-add-row"><input class="qty-n" inputmode="numeric" placeholder="Qty" aria-label="Pack quantity"><input class="qty-cost" inputmode="decimal" placeholder="Cost" aria-label="Pack cost"><button type="button" class="secondary qty-add">Save pack</button></div></div>'
-        +'<div class="profit-pair"><div><span>Profit after supplier</span><b class="'+(profit!=null&&profit<0?"negative":"")+'">'+(profit==null?"—":money(profit,c))+'</b></div><div><span>Supplier on these orders</span><b>'+(cost==null?"Not set":money(cost,c))+'</b></div></div></article>';
-    }).join(""):'<div class="empty">Sync Shopify to load products.</div>';
-
-    $("product-grid").querySelectorAll(".product-card").forEach(card=>{
-      const save=card.querySelector(".supplier-save");
-      if(save) save.onclick=()=>saveSupplierCost(save);
-      const add=card.querySelector(".qty-add");
-      if(add) add.onclick=()=>savePack(card);
-      card.querySelectorAll(".qty-remove").forEach(btn=>btn.onclick=()=>removePack(card,btn.dataset.qty));
-    });
+    const detail=$("product-detail");
+    const p=all.find(x=>x.title===productOpen);
+    if(!detail) return;
+    if(!p){
+      detail.innerHTML='<p class="kicker">PRODUCT</p><h2>Pick a product</h2><p class="muted">Search on the left, then click a product. The supplier price and pack cost are edited here.</p>';
+      return;
+    }
+    const rowsCat=(state.catalog||[]).filter(r=>r.title===p.title);
+    const siteVals=rowsCat.map(r=>r.website_price).filter(v=>v!=null).map(n);
+    const site=siteVals.find(v=>v>0)??(siteVals.length?siteVals[0]:null);
+    const unit=supplierUnit(p.title);
+    const cost=p.cost!=null?p.cost:(unit==null?null:unit*p.units);
+    const profit=cost==null?null:p.revenue-cost;
+    const id=rowsCat[0]?.id||"";
+    const tiers=(state.qtyCosts||{})[p.title]||{};
+    const tierRows=Object.keys(tiers).sort((a,b)=>Number(a)-Number(b)).map(q=>'<div class="qty-line"><span>'+esc(q)+'-pack</span><b>'+money(tiers[q],c)+'</b><button type="button" class="secondary qty-remove" data-qty="'+esc(q)+'">Remove</button></div>').join("");
+    const ad=spendForTitle(p.title);
+    const vipShare=vip.expected*(p.orders?p.orders/adOrders:0);
+    detail.innerHTML='<article class="product-card" data-title="'+esc(p.title)+'" data-product="'+esc(id)+'" data-revenue="'+p.revenue+'" data-units="'+p.units+'">'
+      +'<div class="product-detail-head">'+thumb(p.title)+'<div><p class="kicker">PRODUCT</p><h2>'+esc(p.title)+'</h2></div></div>'
+      +'<div class="mini-grid"><div class="mini-stat"><span>Revenue</span><b>'+money(p.revenue,c)+'</b></div><div class="mini-stat"><span>Orders</span><b>'+p.orders+'</b></div><div class="mini-stat"><span>Units</span><b>'+p.units+'</b></div><div class="mini-stat"><span>Website price</span><b>'+(site==null?"Not set":money(site,c))+'</b></div></div>'
+      +'<div class="supplier-box"><div class="supplier-top"><span>Supplier price for 1</span><b class="supplier-readout">'+(unit==null?"Not set":money(unit,c))+'</b></div>'
+      +'<input class="supplier-input" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="0.00" value="'+(unit==null?"":unit.toFixed(2))+'" '+(id?"":"disabled")+' aria-label="Supplier price for one">'
+      +'<button class="primary supplier-save" type="button" '+(id?"":"disabled")+'>Save price</button></div>'
+      +'<div class="qty-box"><span>Pack cost</span><p>A 3-pack can cost $17.50 even if one costs $8. This is the cost of the whole pack.</p>'+tierRows
+      +'<div class="qty-add-row"><input class="qty-n" inputmode="numeric" placeholder="Qty"><input class="qty-cost" inputmode="decimal" placeholder="Cost"><button type="button" class="secondary qty-add">Save pack</button></div></div>'
+      +'<div class="profit-pair"><div><span>Profit after supplier</span><b class="'+(profit!=null&&profit<0?"negative":"")+'">'+(profit==null?"—":money(profit,c))+'</b></div><div><span>Supplier on these orders</span><b>'+(cost==null?"Not set":money(cost,c))+'</b></div></div>'
+      +'<div class="mini-grid"><div class="mini-stat"><span>Ad spend</span><b>'+(ad.matched?money(ad.spend,c):"—")+'</b></div><div class="mini-stat"><span>Expected VIP</span><b>'+money(vipShare,c)+'</b></div></div>'
+      +'</article>';
+    detail.querySelectorAll("img").forEach(img=>{ img.onerror=()=>img.remove(); });
+    const card=detail.querySelector(".product-card");
+    const save=card?.querySelector(".supplier-save");
+    if(save) save.onclick=()=>saveSupplierCost(save);
+    const add=card?.querySelector(".qty-add");
+    if(add) add.onclick=()=>savePack(card);
+    card?.querySelectorAll(".qty-remove").forEach(btn=>btn.onclick=()=>removePack(card,btn.dataset.qty));
   };
 
   async function savePack(card){
@@ -550,6 +597,24 @@
     await loadData();
     render();
   };
+
+  const productSearch=$("product-search");
+  if(productSearch){
+    productSearch.addEventListener("input", ()=>{
+      productQuery=productSearch.value;
+      const caret=productSearch.selectionStart;
+      renderProducts(state.store?.currency||"USD");
+      productSearch.focus();
+      try{ productSearch.setSelectionRange(caret, caret); }catch(_e){}
+    });
+  }
+  document.querySelectorAll("#product-filters button").forEach(btn=>{
+    btn.addEventListener("click", ()=>{
+      productFilter=btn.dataset.filter||"sold";
+      document.querySelectorAll("#product-filters button").forEach(b=>b.classList.toggle("active", b===btn));
+      renderProducts(state.store?.currency||"USD");
+    });
+  });
 
   const prevRender=render;
   render=function(){
