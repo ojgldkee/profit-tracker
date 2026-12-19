@@ -172,7 +172,9 @@ function renderStoreSwitcher(){
 
 
 async function loadData(){
-  const extendedDays=Math.max(state.range*2,30);
+  const monthStart=storeToday().slice(0,8)+"01";
+  const monthDays=Math.max(1,Math.round((new Date(storeToday()+"T12:00:00Z")-new Date(monthStart+"T12:00:00Z"))/86400000)+1);
+  const extendedDays=Math.max(state.range*2,30,monthDays);
   const extendedStart=isoStart(extendedDays);
   const currentStart=isoStart(state.range);
   const storeId=state.store?.id;if(!storeId)return;
@@ -304,6 +306,9 @@ async function uploadAvatar(file){
 }
 
 function render(){
+  state.busy=0;
+  $("load-state")?.classList.add("hidden");
+  document.body.classList.remove("is-loading");
   const s=summary(),currency=state.store?.currency||"USD";
   if($("range-note")){
     const start=isoStart(state.range), end=storeToday();
@@ -629,8 +634,8 @@ function renderSubscriptions(currency){
     const pending=tx.filter(x=>x.outcome==="pending");
     const dollars=rows=>rows.reduce((s,x)=>s+n(x.amount_cents),0)/100;
     $("subscription-metrics").innerHTML=[
-      metric("Active",String(active.length),subs.length+" individual subscriptions"),
-      metric("Went through",String(went.length),money(dollars(went),currency)+" succeeded"),
+      metric("Active",String(active.length),money(active.reduce((s,x)=>s+n(x.price_cents),0)/100,currency)+" if every one renews"),
+      metric("Charges paid",String(went.length),money(dollars(went),currency)+" Reign has collected. Not today's orders."),
       metric("Failed",String(failed.length),money(dollars(failed),currency)+" declined"),
       metric("Canceled",String(canceled.length),"People who canceled"),
       metric("In salvage",String(salvage.length),"Failed and being retried"),
@@ -649,7 +654,23 @@ function renderSubscriptions(currency){
         +'<td>'+hits.ok+'</td><td>'+hits.bad+'</td></tr>';
     }).join(""):'<tr><td colspan="6" class="empty">Reign is connected. Use Sync now in Settings.</td></tr>';
     if($("cohort-monthly"))$("cohort-monthly").innerHTML='<div class="sub-breakdown"><div><b>'+active.length+'</b><span>Active</span></div><div><b>'+canceled.length+'</b><span>Canceled</span></div><div><b>'+salvage.length+'</b><span>Salvage</span></div></div>';
-    if($("cohort-weekly"))$("cohort-weekly").innerHTML='<div class="sub-breakdown"><div><b>'+went.length+'</b><span>Went through</span></div><div><b>'+failed.length+'</b><span>Failed</span></div><div><b>'+pending.length+'</b><span>Pending</span></div></div>';
+    const signups=(state.orders||[]).filter(o=>{
+      const sub=o.is_subscription===true||o.is_subscription==="true"||o.is_subscription===1||!!o.selling_plan_name;
+      const rebill=o.is_rebill===true||o.is_rebill==="true"||o.is_rebill===1;
+      return sub&&!rebill;
+    });
+    const soon=subs.filter(x=>{
+      if(!x.next_billing_at||x.status==="canceled") return false;
+      const days=(new Date(x.next_billing_at).getTime()-Date.now())/86400000;
+      return days>=-1&&days<=14;
+    });
+    const soonMoney=soon.reduce((s,x)=>s+n(x.price_cents),0)/100;
+    const nextWhen=soon.length?new Date(Math.min(...soon.map(x=>new Date(x.next_billing_at).getTime()))).toLocaleDateString():"about 10 days";
+    if($("cohort-weekly"))$("cohort-weekly").innerHTML=
+      '<div class="sub-explain"><b>'+signups.length+'</b> order'+(signups.length===1?"":"s")+' in this range started a subscription. The next charge is not money yet. '+
+      soon.length+' active subscriptions bill by '+esc(nextWhen)+' ('+money(soonMoney,currency)+' if they all go through). '+
+      'Charges paid ('+went.length+') is how many Reign charges already succeeded. It is not your balance and it is not today\'s orders.</div>'+
+      '<div class="sub-breakdown"><div><b>'+went.length+'</b><span>Charges paid</span></div><div><b>'+failed.length+'</b><span>Declined</span></div><div><b>'+pending.length+'</b><span>Waiting</span></div></div>';
     return;
   }
   if(table)table.querySelector("thead").innerHTML='<tr><th>Subscription</th><th>Status</th><th>Orders</th><th>Rebills</th><th>First-order profit</th><th>Rebill revenue</th><th>LTV</th><th>30d profit</th><th>60d</th><th>90d</th><th>Payback</th></tr>';
@@ -870,30 +891,48 @@ function spendByAccount(rows){
   });
   return [...map.values()].filter(x=>x.spend>0).sort((a,b)=>b.spend-a.spend);
 }
+function realImage(url){
+  try{
+    const host=new URL(String(url||"")).hostname;
+    if(host.endsWith("fbcdn.net")||host.endsWith("fbsbx.com")||host.endsWith("cdninstagram.com")) return String(url);
+  }catch(_e){}
+  return "";
+}
+function cleanAdId(id){
+  const raw=String(id||"");
+  const digits=raw.match(/\d{8,20}/);
+  if(digits) return digits[0];
+  return raw.replace(/[^0-9A-Za-z_-]/g,"").slice(0,80);
+}
 function creativeProxy(adId){
-  if(!adId||!state.store?.id) return "";
-  return "https://mujnjfllyklnuydoiotj.supabase.co/functions/v1/creative-image?store_id="+encodeURIComponent(state.store.id)+"&ad_id="+encodeURIComponent(adId);
+  const id=cleanAdId(adId);
+  if(!id||!state.store?.id) return "";
+  return "https://mujnjfllyklnuydoiotj.supabase.co/functions/v1/creative-image?store_id="+encodeURIComponent(state.store.id)+"&ad_id="+encodeURIComponent(id);
 }
 function creativeSrc(adId,url){
-  const direct=String(url||"");
-  if(direct.startsWith("https://")) return direct;
-  return creativeProxy(adId);
+  return realImage(url)||creativeProxy(adId);
 }
 function mediaTag(adId,url,cls){
-  const direct=String(url||"");
+  const direct=realImage(url);
   const proxy=creativeProxy(adId);
-  const src=direct.startsWith("https://")?direct:proxy;
-  const fallback=src && src===direct ? proxy : "";
+  const src=direct||proxy;
+  const fallback=direct&&proxy?proxy:"";
   if(!src) return '<span class="media-missing">No preview</span>';
-  const video=/\.(mp4|webm|mov)(\?|$)/i.test(direct);
-  if(video) return '<video class="'+cls+'" src="'+esc(direct)+'" controls playsinline preload="metadata"></video>';
-  return '<img class="'+cls+'" src="'+esc(src)+'" '+(fallback?'data-fallback="'+esc(fallback)+'" ':"")+'alt="" referrerpolicy="no-referrer" loading="lazy">';
+  const video=/\.(mp4|webm|mov)(\?|$)/i.test(String(url||""));
+  if(video && direct) return '<video class="'+cls+'" src="'+esc(direct)+'" controls playsinline preload="metadata"></video>';
+  return '<img class="'+cls+'" src="'+esc(src)+'" data-origin="'+esc(String(url||""))+'" '+(fallback?'data-fallback="'+esc(fallback)+'" ':"")+'alt="" referrerpolicy="no-referrer" loading="lazy">';
 }
 function bindMediaFallbacks(root){
-  (root||document).querySelectorAll("img[data-fallback]").forEach(img=>{
+  (root||document).querySelectorAll("img[data-origin],img[data-fallback]").forEach(img=>{
     img.onerror=()=>{
       const next=img.dataset.fallback||"";
-      if(next){ img.dataset.fallback=""; img.src=next; return; }
+      if(next && img.src!==next){ img.dataset.fallback=""; img.src=next; return; }
+      const origin=img.dataset.origin||"";
+      if(origin.startsWith("https://") && !img.dataset.proxytry){
+        img.dataset.proxytry="1";
+        img.src="https://wsrv.nl/?url="+encodeURIComponent(origin)+"&n=-1";
+        return;
+      }
       const wrap=img.parentElement;
       img.remove();
       if(wrap && !wrap.querySelector("img,video,.media-missing")){

@@ -514,16 +514,41 @@
     const missing=supplierGap();
     const cash=n(s.profit)-(b.supplierKnown?b.extraSupplier:0);
     const label=document.querySelector(".hero .label");
-    if(label) label.textContent="CASH PROFIT";
-    if($("hero-profit") && shopifyLedgerReady()) $("hero-profit").textContent=money(cash,c);
-    if($("hero-margin")) $("hero-margin").textContent=money(s.collected,c)+" sales − "+money(s.adSpend,c)+" ads − "+money(s.fees,c)+" fees";
-    if($("hero-profit-order")) $("hero-profit-order").textContent=money(b.adRev,c)+" from "+b.adOrders.length+" product orders. VIP "+money(vip.shopify,c)+" is already inside sales, not added again.";
+    if(label) label.textContent="CONTRIBUTION";
+    const honest=n(s.collected)-n(s.fees)-n(s.adSpend)-n(s.expenses)-(b.supplierKnown?b.supplier:0);
+    const hero=$("hero-profit");
+    if(hero && shopifyLedgerReady()){
+      hero.textContent=money(honest,c);
+      hero.className="hero-value "+(honest>=0?"positive":"negative");
+    }
+    if($("hero-margin")) $("hero-margin").textContent=money(s.collected,c)+" sales − "+money(s.adSpend,c)+" ads − "+money(s.fees,c)+" fees"+(n(s.expenses)?" − "+money(s.expenses,c)+" bills":"");
+    if($("hero-profit-order")) $("hero-profit-order").textContent=b.supplierKnown?"Supplier cost is included.":"Supplier cost is not subtracted yet. Shopify's unit cost is ignored until you enter it on Products.";
     if($("profit-health")){
-      $("profit-health").textContent=missing.length?"Before supplier":(cash>=0?"Cash":"Losing");
-      $("profit-health").className=cash<0?"negative":"";
+      $("profit-health").textContent=missing.length?"Before supplier":(honest>=0?"In the green":"Losing");
+      $("profit-health").className=honest<0?"negative":"positive";
     }
     const healthSmall=document.querySelector(".profit-health small");
-    if(healthSmall) healthSmall.textContent="Sales minus ads and fees. Future VIP is not in this.";
+    if(healthSmall) healthSmall.textContent=missing.length?"Add supplier prices and this number goes down by the real cost.":"Sales minus ads, fees, and the supplier prices you entered.";
+    const today=storeToday();
+    const monthStart=today.slice(0,8)+"01";
+    const monthName=new Intl.DateTimeFormat("en-US",{month:"long",timeZone:"UTC"}).format(new Date(monthStart+"T12:00:00Z"));
+    const monthRows=(state.dailyAll||[]).filter(d=>d.day>=monthStart&&d.day<=today);
+    const month=summary(monthRows);
+    let board=$("month-board");
+    const heroEl=document.querySelector("#page-overview .hero");
+    if(!board && heroEl){
+      board=document.createElement("div");
+      board.id="month-board";
+      board.className="month-board";
+      heroEl.before(board);
+    }
+    if(board){
+      const ordersInRange=(state.orders||[]).length;
+      board.innerHTML=
+        '<article><span>Sales in this range</span><b>'+money(s.collected,c)+'</b><small>'+ordersInRange+' Shopify orders · shipping included</small></article>'
+        +'<article><span>'+esc(monthName)+' so far</span><b>'+money(month.collected,c)+'</b><small>Total revenue from the 1st through today</small></article>'
+        +'<article><span>Left after ads and fees</span><b class="'+(honest>=0?"positive":"negative")+'">'+money(honest,c)+'</b><small>'+(b.supplierKnown?"After supplier cost":"Before supplier cost")+'</small></article>';
+    }
     const spendMetric=document.querySelector('#overview-metrics [data-metric="Ad spend"]');
     if(spendMetric) spendMetric.querySelector("small").textContent="Subtracted in full from sales";
     const aov=document.querySelector('#overview-metrics [data-metric="AOV"]');
@@ -615,6 +640,16 @@
       renderProducts(state.store?.currency||"USD");
     });
   });
+
+  const rawSummary=summary;
+  summary=function(rows){
+    const s=rawSummary(rows);
+    const missing=supplierGap();
+    const nonsense=n(s.cogs)>n(s.collected)+1;
+    if(!missing.length && !nonsense) return s;
+    const profit=n(s.collected)-n(s.fees)-n(s.adSpend)-n(s.expenses);
+    return Object.assign({},s,{cogs:0,preAd:n(s.collected)-n(s.fees)-n(s.expenses),profit,margin:s.collected?profit/s.collected:0,profitOrder:n(s.orders)?profit/n(s.orders):0});
+  };
 
   const prevRender=render;
   render=function(){
