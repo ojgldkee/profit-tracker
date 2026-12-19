@@ -48,6 +48,20 @@ td{font-size:18px!important;padding:16px 14px!important}
 .profit-tile small{font-size:16px!important;line-height:1.45}
 .water-row{grid-template-columns:minmax(190px,280px) minmax(0,1fr) 130px!important}
 .water-row.memo i{background:#6f8cff}
+.truth-banner{display:flex;justify-content:space-between;gap:16px;align-items:center;padding:18px 20px;margin:0 0 16px;border-radius:16px;background:#3a2a12;border:1px solid #c4893a;color:#ffe7c2}
+.truth-banner.hidden{display:none!important}
+.truth-banner b{display:block;font-size:20px}
+.truth-banner span{display:block;margin-top:6px;font-size:16px;line-height:1.4;color:#ffe7c2}
+.truth-table{width:100%;border-collapse:collapse}
+.truth-table th,.truth-table td{font-size:16px!important;padding:12px 10px;text-align:left;border-bottom:1px solid #242a34;vertical-align:top}
+.truth-table small{display:block;color:#a9b6c6}
+.qty-box{margin-top:12px;padding:12px;border-radius:14px;background:#101820;border:1px solid #31445c}
+.qty-box>span{display:block;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#93a0b2}
+.qty-box p{margin:6px 0 8px;color:#c5d0dc;font-size:15px}
+.qty-line{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:16px;padding:6px 0}
+.qty-add-row{display:flex;gap:8px;margin-top:8px}
+.qty-add-row input{width:100px;font-size:18px;padding:10px;border-radius:10px;background:#17202b;color:#fff;border:1px solid #4c627c}
 @media(max-width:1100px){
   .profit-board{grid-template-columns:1fr!important}
 }
+
