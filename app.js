@@ -119,9 +119,12 @@ $("auth-form").onsubmit=async e=>{
 
 $("signout-btn").onclick=async()=>{await sb.auth.signOut();state.session=null;showAuth(true)};
 
+$("menu-btn")?.addEventListener("click", ()=>document.body.classList.toggle("nav-open"));
+$("nav-backdrop")?.addEventListener("click", ()=>document.body.classList.remove("nav-open"));
 document.querySelectorAll("#nav button").forEach(b=>b.onclick=()=>openPage(b.dataset.page));
 document.querySelectorAll("[data-jump]").forEach(b=>b.onclick=()=>openPage(b.dataset.jump));
 function openPage(page){
+  document.body.classList.remove("nav-open");
   document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("active",b.dataset.page===page));
   document.querySelectorAll(".page").forEach(p=>p.classList.toggle("active",p.id==="page-"+page));
   $("page-title").textContent=page[0].toUpperCase()+page.slice(1);
