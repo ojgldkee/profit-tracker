@@ -262,52 +262,44 @@
     const included=spendByAccount(state.ads);
     const names=accountLabel(included);
     const missing=supplierGap();
-    const profit=b.supplierKnown?b.afterSupplier:b.productProfit;
-    const withVip=profit+vip.cash;
-    const chargebackHit=b.chargebacks.length?b.chargebackCash:0;
-    const expected=withVip+vip.expected-chargebackHit;
+    const cash=n(s.profit)-(b.supplierKnown?b.extraSupplier:0);
+    const productAfterAds=b.adLeft-(b.supplierKnown?b.extraSupplier:0);
     const productContribution=b.adOrders.reduce((s0,o)=>s0+n(o.net_revenue)-n(o.payment_fees)-n(o.cogs)-n(o.fulfillment_cost)-n(o.variable_costs),0);
-    const breakEven=b.adOrders.length?(productContribution-b.extraSupplier+vip.expected)/b.adOrders.length:0;
+    const breakEven=b.adOrders.length?(productContribution-(b.supplierKnown?b.extraSupplier:0))/b.adOrders.length:0;
     if($("profit-board")){
       $("profit-board").innerHTML=ready?[
-        '<article class="profit-tile main"><p class="kicker">THE NUMBER</p><h2>Profit</h2><b class="'+(expected>=0?"positive":"negative")+'">'+money(expected,c)+'</b><small>Product profit '+money(profit,c)+' + VIP cash '+money(vip.cash,c)+(vip.expected?' + expected VIP '+money(vip.expected,c):"")+'. VIP is not inside the product orders.</small></article>',
-        '<article class="profit-tile"><p class="kicker">PRODUCTS</p><h2>Product profit</h2><b>'+money(profit,c)+'</b><small>'+b.adOrders.length+' ad order'+(b.adOrders.length===1?"":"s")+' · '+money(b.adRev,c)+' real order revenue, not list price. '+(missing.length?missing.length+" product"+(missing.length===1?"":"s")+" still have no supplier cost.":(b.supplierKnown?"Supplier "+money(b.supplier,c)+" from pack costs.":"Supplier cost not entered."))+'</small></article>',
-        '<article class="profit-tile"><p class="kicker">VIP, ONCE</p><h2>VIP cash</h2><b>'+money(vip.cash,c)+'</b><small>'+(vip.useReign?"From Reign only. The matching Shopify VIP order is not added again.":(vip.orders.length?"No Reign VIP charge in this range, so the Shopify VIP order is shown here and kept out of product revenue.":"No VIP orders in this range."))+'</small></article>',
-        '<article class="profit-tile"><p class="kicker">NOT COLLECTED YET</p><h2>Expected VIP</h2><b>'+money(vip.expected,c)+'</b><small>'+vip.trials+' started · '+vip.due+' due · '+vip.paid+' paid · '+(vip.payerRate==null?"no payer rate yet":pct(vip.payerRate)+" payer rate")+(vip.price?' · '+money(vip.price,c)+' bill':"")+'. Break-even CPA '+money(breakEven,c)+'.</small></article>'
-      ].join(""):'<article class="profit-tile main"><p class="kicker">THE NUMBER</p><h2>Profit</h2><b>—</b><small>Connect Shopify to calculate this.</small></article>';
+        '<article class="profit-tile main"><p class="kicker">CASH PROFIT</p><h2>Sales minus ads and fees</h2><b class="'+(cash>=0?"positive":"negative")+'">'+money(cash,c)+'</b><small>'+money(s.collected,c)+' collected − '+money(s.adSpend,c)+' ads − '+money(s.fees,c)+' fees'+(n(s.expenses)?' − '+money(s.expenses,c)+' expenses':'')+'. Nothing else is added.</small></article>',
+        '<article class="profit-tile"><p class="kicker">PRODUCT ORDERS</p><h2>After the same ad spend</h2><b>'+money(productAfterAds,c)+'</b><small>'+money(b.adRev,c)+' from '+b.adOrders.length+' product order'+(b.adOrders.length===1?"":"s")+' − '+money(s.adSpend,c)+' ads and their fees. The VIP payment is not in this tile.</small></article>',
+        '<article class="profit-tile"><p class="kicker">ALREADY IN SALES</p><h2>VIP collected</h2><b>'+money(vip.shopify,c)+'</b><small>Already inside the '+money(s.collected,c)+'. It is not added again, even if Reign has the same charge.</small></article>',
+        '<article class="profit-tile"><p class="kicker">NOT IN THE PROFIT NUMBER</p><h2>Future VIP</h2><b>'+money(vip.expected,c)+'</b><small>'+(vip.payerRate==null?"No payer rate yet, so this is $0 and it is not in the profit.":pct(vip.payerRate)+" of VIP bills get paid. Shown here only. Not added to profit.")+'</small></article>'
+      ].join(""):'<article class="profit-tile main"><p class="kicker">CASH PROFIT</p><h2>Sales minus ads and fees</h2><b>—</b><small>Connect Shopify to calculate this.</small></article>';
     }
     $("profit-metrics").innerHTML=[
-      metric("Product revenue",ready?money(b.adRev,c):"—",b.adOrders.length+" from ads · VIP excluded"),
-      metric("VIP cash",ready?money(vip.cash,c):"—",vip.useReign?"Reign, not added on top of Shopify":"Separate from product orders"),
-      metric("Ad spend",money(s.adSpend,c),b.adOrders.length?money(s.adSpend/b.adOrders.length,c)+" CPA on product orders":names),
-      metric("Break-even CPA",ready?money(breakEven,c):"—","Product margin plus expected VIP"),
-      metric("Profit",ready?money(expected,c):"—",ready?(b.supplierKnown?"After supplier, ads and VIP":"Supplier still missing"):"",ready?(expected>=0?"good":"bad"):""),
-      metric("Payer rate",vip.payerRate==null?"—":pct(vip.payerRate),vip.paid+" paid / "+vip.due+" due")
+      metric("Sales",ready?money(s.collected,c):"—","Every Shopify order, once"),
+      metric("Product sales",ready?money(b.adRev,c):"—",b.adOrders.length+" product orders"),
+      metric("VIP in those sales",ready?money(vip.shopify,c):"—","Not extra profit"),
+      metric("Ad spend",money(s.adSpend,c),"Subtracted in full"),
+      metric("Cash profit",ready?money(cash,c):"—","Sales − ads − fees",ready?(cash>=0?"good":"bad"):""),
+      metric("Break-even CPA",ready?money(breakEven,c):"—","Does not change the cash profit")
     ].join("");
     const accountRows=included.map(a=>'<div class="account-profit-row"><div><b>'+esc(a.provider.toUpperCase())+'</b><span>'+esc(a.name)+'</span><small>'+esc(a.account_id)+'</small></div><strong>'+money(a.spend,c)+'</strong></div>').join("");
     if($("profit-accounts")){
       $("profit-accounts").innerHTML=included.length?('<div class="account-profit"><div><p class="kicker">AD ACCOUNTS IN THIS MARGIN</p><h2>'+esc(names)+'</h2></div><div class="account-profit-list">'+accountRows+'</div></div>'):"";
     }
     const rows=[
-      ["Product revenue",b.adRev,"plus"],
-      ["VIP kept out of that",vip.shopify,"memo"],
-      ["Refunds",-s.refunds,"minus"],
-      [b.supplierKnown?"Supplier cost":"Supplier cost not entered",-(b.supplierKnown?b.supplier:0),"minus"],
-      ["Refunded supplier cost removed",b.refundCut,"memo"],
+      ["Shopify sales",s.collected,"plus"],
+      ["Product orders inside that",b.adRev,"memo"],
+      ["VIP already inside that",vip.shopify,"memo"],
       ["Payment fees",-s.fees,"minus"],
       ["Ad spend",-s.adSpend,"minus"],
       ["Operating expenses",-s.expenses,"minus"],
-      ["Product profit",profit,"total"],
-      ["VIP cash ("+(vip.useReign?"Reign":"Shopify")+")",vip.cash,"plus"],
-      ["Profit with VIP once",withVip,"total"],
-      ["Expected VIP, not charged yet",vip.expected,"plus"],
-      ["Chargebacks",b.chargebacks.length?-b.chargebackCash:0,"minus"],
-      ["Expected profit",expected,"final"]
+      [b.supplierKnown?"Supplier cost":"Supplier cost not entered",-(b.supplierKnown?b.extraSupplier:0),"minus"],
+      ["Cash profit",cash,"final"]
     ];
-    if($("profit-window")) $("profit-window").textContent="Product revenue is what Shopify collected on non-VIP orders. VIP money is counted from Reign when Reign has the charge, and those Shopify orders are left out so they are not counted twice. Expected VIP is payer rate times the VIP bill, and it is not cash yet.";
-    const max=Math.max(1,b.adRev,Math.abs(expected));
+    if($("profit-window")) $("profit-window").textContent="Cash profit is Shopify sales minus payment fees, ad spend and expenses. The VIP order is already inside sales. Reign is not added on top. Future VIP bills are not in this number.";
+    const max=Math.max(1,s.collected,Math.abs(cash));
     $("waterfall").innerHTML=!ready?'<div class="empty">Connect and sync Shopify before viewing profit.</div>':rows.map(r=>'<div class="water-row '+r[2]+'"><span>'+esc(r[0])+'</span><div class="water-track"><i style="width:'+Math.min(100,Math.abs(r[1])/max*100)+'%"></i></div><b>'+(r[1]<0?"−":"")+money(Math.abs(r[1]),c)+'</b></div>').join("");
-    window.__truthBooks={b,s,c,breakEven,expected,profit};
+    window.__truthBooks={b,s,c,breakEven,cash};
   };
 
   renderOrders=function(c){
@@ -473,14 +465,20 @@
     const b=books(s);
     const vip=b.vip;
     const missing=supplierGap();
-    const profit=b.supplierKnown?b.afterSupplier:b.productProfit;
-    const chargebackHit=b.chargebacks.length?b.chargebackCash:0;
-    const expected=profit+vip.cash+vip.expected-chargebackHit;
+    const cash=n(s.profit)-(b.supplierKnown?b.extraSupplier:0);
     const label=document.querySelector(".hero .label");
-    if(label) label.textContent="PROFIT";
-    if($("hero-profit") && shopifyLedgerReady()) $("hero-profit").textContent=money(expected,c);
-    if($("hero-margin")) $("hero-margin").textContent=b.supplierKnown?"After supplier and VIP":"Supplier cost still missing";
-    if($("hero-profit-order")) $("hero-profit-order").textContent=b.adOrders.length+" product orders · "+vip.orders.length+" VIP · payer "+(vip.payerRate==null?"—":pct(vip.payerRate));
+    if(label) label.textContent="CASH PROFIT";
+    if($("hero-profit") && shopifyLedgerReady()) $("hero-profit").textContent=money(cash,c);
+    if($("hero-margin")) $("hero-margin").textContent=money(s.collected,c)+" sales − "+money(s.adSpend,c)+" ads − "+money(s.fees,c)+" fees";
+    if($("hero-profit-order")) $("hero-profit-order").textContent=money(b.adRev,c)+" from "+b.adOrders.length+" product orders. VIP "+money(vip.shopify,c)+" is already inside sales, not added again.";
+    if($("profit-health")){
+      $("profit-health").textContent=missing.length?"Before supplier":(cash>=0?"Cash":"Losing");
+      $("profit-health").className=cash<0?"negative":"";
+    }
+    const healthSmall=document.querySelector(".profit-health small");
+    if(healthSmall) healthSmall.textContent="Sales minus ads and fees. Future VIP is not in this.";
+    const spendMetric=document.querySelector('#overview-metrics [data-metric="Ad spend"]');
+    if(spendMetric) spendMetric.querySelector("small").textContent="Subtracted in full from sales";
     const aov=document.querySelector('#overview-metrics [data-metric="AOV"]');
     if(aov && b.adOrders.length){
       aov.querySelector("b").textContent=money(b.adRev/b.adOrders.length,c);
