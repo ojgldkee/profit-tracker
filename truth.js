@@ -532,6 +532,46 @@
     $("tax-llc").value=t.llc;
     $("tax-state").value=t.state;
   }
+  function zonedStamp(iso){
+    const parts=new Intl.DateTimeFormat("en-US",{timeZone:storeZone(),year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",hourCycle:"h23"}).formatToParts(new Date(iso));
+    const get=type=>parts.find(p=>p.type===type)?.value||"";
+    return {day:get("year")+"-"+get("month")+"-"+get("day"), hour:Number(get("hour"))||0};
+  }
+  function salesChart(currency, hourly){
+    let values=[], labels=[];
+    if(hourly){
+      values=Array(24).fill(0);
+      (state.orders||[]).forEach(o=>{
+        if(!o.created_at) return;
+        const stamp=zonedStamp(o.created_at);
+        if(stamp.hour>=0 && stamp.hour<24) values[stamp.hour]+=n(o.net_revenue);
+      });
+      const nowHour=zonedStamp(new Date().toISOString()).hour;
+      values=values.slice(0, Math.max(1, nowHour+1));
+      labels=values.map((_,h)=>h===0?"12a":h<12?h+"a":h===12?"12p":(h-12)+"p");
+    }else{
+      const rows=[...(state.daily||[])].sort((a,b)=>String(a.day).localeCompare(String(b.day)));
+      values=rows.map(x=>n(x.net_revenue));
+      labels=rows.map(x=>new Date(x.day+"T12:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric"}));
+    }
+    if(!values.length || values.every(v=>v<=0)) return '<div class="empty">No sales in this range yet.</div>';
+    const w=760,h=250,left=8,right=8,top=18,bottom=32;
+    const max=Math.max(1,...values);
+    const xAt=i=>values.length<=1?w/2:left+i/(values.length-1)*(w-left-right);
+    const yAt=v=>top+(1-v/max)*(h-top-bottom);
+    const line=values.map((v,i)=>xAt(i).toFixed(1)+","+yAt(v).toFixed(1)).join(" ");
+    const area=line+" "+xAt(values.length-1).toFixed(1)+","+(h-bottom)+" "+xAt(0).toFixed(1)+","+(h-bottom);
+    const dots=values.map((v,i)=>v>0?'<circle cx="'+xAt(i).toFixed(1)+'" cy="'+yAt(v).toFixed(1)+'" r="4.5"><title>'+esc(labels[i])+" · "+money(v,currency)+'</title></circle>':"").join("");
+    const step=Math.max(1, Math.ceil(labels.length/6));
+    const axis=labels.map((label,i)=>i%step===0?'<text x="'+xAt(i).toFixed(1)+'" y="'+(h-8)+'" text-anchor="middle">'+esc(label)+'</text>':"").join("");
+    const peak=Math.max(...values);
+    const peakAt=labels[values.indexOf(peak)]||"";
+    return '<svg class="sales-line" viewBox="0 0 '+w+' '+h+'" role="img" aria-label="Sales chart">'
+      +'<defs><linearGradient id="sales-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7eb6ff" stop-opacity=".35"/><stop offset="1" stop-color="#7eb6ff" stop-opacity="0"/></linearGradient></defs>'
+      +'<polygon points="'+area+'" fill="url(#sales-fill)"></polygon>'
+      +'<polyline points="'+line+'" fill="none" stroke="#8ec2ff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"></polyline>'
+      +dots+axis+'</svg><p class="chart-note">Highest '+esc(peakAt)+' · '+money(peak,currency)+'</p>';
+  }
   function paintChrome(){
     const c=state.store?.currency||"USD";
     const s=summary();
@@ -600,12 +640,32 @@
     const salesMove=deltaText(s.collected, ySum.collected);
     const orderCount=Math.round(n(s.orders));
     if(board){
+      const expenses=n(s.adSpend)+n(s.fees);
+      const profitMove=deltaText(honest, n(ySum.collected)-n(ySum.fees)-n(ySum.adSpend));
+      const profitClass=profitMove.startsWith("-")?"down":"up";
+      const salesClass=String(salesMove).startsWith("-")?"down":"up";
+      board.className="simple";
       board.innerHTML=
-        '<article><span>Sales in this range</span><b>'+money(s.collected,c)+'</b><small>'+orderCount+' order'+(orderCount===1?"":"s")+' · '+esc(salesMove)+' vs yesterday</small></article>'
-        +'<article><span>'+esc(monthName)+' so far</span><b>'+money(month.collected,c)+'</b><small>'+Math.round(n(month.orders))+' orders from the 1st through today</small></article>'
-        +'<article><span>Left after ads and fees</span><b class="'+(honest>=0?"positive":"negative")+'">'+money(honest,c)+'</b><small>'+pct(margin)+' margin</small></article>'
-        +(refunds>0.004?'<article><span>Refunds</span><b class="negative">'+money(refunds,c)+'</b><small>Already taken out of sales</small></article>':'')
-        +(rate?'<article><span>After tax</span><b class="'+(afterTax>=0?"positive":"negative")+'">'+money(afterTax,c)+'</b><small>'+money(taxCash,c)+' estimated at '+(rate*100).toFixed(2)+'%</small></article>':'');
+        '<div class="simple-profit"><span>Profit</span><b class="'+(honest>=0?"positive":"negative")+'">'+money(honest,c)+'</b>'
+        +'<p><em class="'+profitClass+'">'+esc(profitMove)+'</em> vs yesterday · '+pct(margin)+' margin</p>'
+        +'<small>Sales minus ads and card fees.'+(missing.length?" Supplier cost is not in this yet.":"")+'</small></div>'
+        +'<div class="simple-stats">'
+        +'<article><span>Revenue</span><b>'+money(s.collected,c)+'</b><small>'+orderCount+' order'+(orderCount===1?"":"s")+' · <em class="'+salesClass+'">'+esc(salesMove)+'</em> vs yesterday</small></article>'
+        +'<article><span>Expenses</span><b>'+money(expenses,c)+'</b><small>'+money(s.adSpend,c)+' ads · '+money(s.fees,c)+' card fees</small></article>'
+        +'<article><span>Refunds</span><b>'+money(refunds,c)+'</b><small>'+(refunds>0.004?"Already taken out of revenue":"No refunds in this range")+'</small></article>'
+        +'</div>'
+        +'<p class="simple-month">'+esc(monthName)+' so far <b>'+money(month.collected,c)+'</b> · '+Math.round(n(month.orders))+' orders'
+        +(rate?' · after tax <b>'+money(afterTax,c)+'</b>':'')+'</p>';
+    }
+    const chartCard=document.querySelector("#page-overview .chart-card");
+    if(chartCard){
+      const title=chartCard.querySelector("h2");
+      const legend=chartCard.querySelector(".legend");
+      const hourly=Number(state.range)<=1;
+      if(title) title.textContent=hourly?"Sales through the day":"Sales through the range";
+      if(legend) legend.textContent=hourly?"Each peak is an hour when orders came in":"Each point is one day";
+      const target=$("trend-chart");
+      if(target) target.innerHTML=salesChart(c, hourly);
     }
     const spendMetric=document.querySelector('#overview-metrics [data-metric="Ad spend"]');
     if(spendMetric) spendMetric.querySelector("small").textContent="Subtracted in full from sales";
