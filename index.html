@@ -7,7 +7,7 @@
   <title>Profit Tracker</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css"/>
   <link rel="stylesheet" href="./styles.css?v=26"/>
-  <link rel="stylesheet" href="./type.css?v=49"/>
+  <link rel="stylesheet" href="./type.css?v=50"/>
 </head>
 <body>
 <div id="toast"></div>
@@ -284,7 +284,8 @@
       <div class="expense-summary" id="expense-summary"></div>
       <article class="card fee-card">
         <div class="card-head"><div><p class="kicker">PROCESSOR</p><h2>3rd-party processing fees</h2></div></div>
-        <p class="muted">Use your real processor rate instead of Shopify Payments. Percent plus a flat fee per order. Saving with custom fees on recalculates every existing order. Shopify syncs keep using this rate until you turn it off.</p>
+        <p class="muted">MID 1 is the Kurv agreement. The percent is the markup on top of interchange, not the whole card fee. The flat fee is 20¢ discount + 15¢ AVS + 25¢ authorization. Leave the box off while Shopify is still the processor. Check it when this MID is the one charging the orders.</p>
+        <div id="mid-board" class="mid-board"></div>
         <div class="fee-grid">
           <label>Percent<input id="fee-percent" type="number" min="0" step="0.01" value="2.90"></label>
           <label>Flat fee per order<input id="fee-flat" type="number" min="0" step="0.01" value="0.30"></label>
@@ -572,7 +573,7 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"></script>
-<script src="./app.js?v=35"></script>
+<script src="./app.js?v=36"></script>
 <script src="./expenses.js?v=40"></script>
 <script src="./economics.js?v=35"></script>
 <script src="./truth.js?v=44"></script>

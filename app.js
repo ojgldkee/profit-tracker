@@ -1293,10 +1293,31 @@ async function disconnectMetaAccount(accountId){
 async function loadFeeSettings(){
   if(!state.store||!$("fee-percent"))return;
   const {data}=await sb.from("stores").select("custom_processor_percent,custom_processor_flat,use_custom_processor_fees").eq("id",state.store.id).maybeSingle();
-  if(!data)return;
-  $("fee-percent").value=data.custom_processor_percent??2.9;
-  $("fee-flat").value=data.custom_processor_flat??0.30;
-  $("fee-use").checked=!!data.use_custom_processor_fees;
+  if(data){
+    $("fee-percent").value=data.custom_processor_percent??2.9;
+    $("fee-flat").value=data.custom_processor_flat??0.30;
+    $("fee-use").checked=!!data.use_custom_processor_fees;
+  }
+  const board=$("mid-board");
+  if(!board)return;
+  const rules=await sb.from("cost_rules").select("label,value,metadata,priority").eq("store_id",state.store.id).eq("active",true);
+  const rows=rules.data||[];
+  const mids=rows.filter(r=>(r.metadata||{}).role==="processor_mid");
+  const alerts=rows.filter(r=>(r.metadata||{}).role==="alert_fee");
+  const cash=v=>"$"+Number(v||0).toFixed(2);
+  board.innerHTML=mids.map(r=>{
+    const m=r.metadata||{};
+    return '<article class="mid-card"><header><b>'+esc(r.label)+'</b><span>Office MID '+esc(m.mid||"")+'</span></header><p>Interchange plus '+Number(m.percent||r.value).toFixed(2)+'% and '+cash(m.discount_per_txn)+' on '+esc(m.cards||"cards")+'.</p><ul>'
+      +'<li><span>Per order in this box</span><b>'+Number(m.percent||0).toFixed(2)+'% + '+cash(m.flat_applied)+'</b></li>'
+      +'<li><span>AVS</span><b>'+cash(m.avs)+'</b></li>'
+      +'<li><span>Authorization</span><b>'+cash(m.auth)+'</b></li>'
+      +'<li><span>Monthly access</span><b>'+cash(m.monthly_access)+'</b></li>'
+      +'<li><span>Breach protection</span><b>'+cash(m.monthly_breach)+'</b></li>'
+      +'<li><span>Technology</span><b>'+cash(m.semiannual_tech)+' / 6 mo</b></li>'
+      +'<li><span>Chargeback</span><b>'+cash(m.chargeback)+'</b></li>'
+      +'<li><span>Representment</span><b>'+cash(m.representment)+'</b></li>'
+      +'</ul><small>Interchange is billed on top of the 3.50%. The $25 monthly minimum is only charged if discount fees that month are under $25.</small></article>';
+  }).join("")+(alerts.length?'<article class="mid-card"><header><b>Disputely</b><span>Per alert</span></header><ul>'+alerts.map(r=>'<li><span>'+esc(String(r.label).replace("Disputely ",""))+'</span><b>'+cash(r.value)+' each</b></li>').join("")+'</ul><small>No invoices yet. These prices are saved and nothing is charged until an alert arrives.</small></article>':"");
 }
 let feeBusy=false;
 async function saveFees(mode){
