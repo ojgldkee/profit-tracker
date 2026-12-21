@@ -693,7 +693,9 @@ Deno.serve(async (req) => {
         const gross = moneyBag(o.currentSubtotalPriceSet)+moneyBag(o.currentTotalDiscountsSet);
         const discounts = moneyBag(o.currentTotalDiscountsSet), refunds = moneyBag(o.totalRefundedSet);
         const shipping = moneyBag(o.currentShippingPriceSet), taxes = moneyBag(o.currentTotalTaxSet);
-        const net = Math.max(0,gross-discounts-refunds+shipping);
+        // currentSubtotalPriceSet is already after discounts and returns.
+        // totalRefundedSet is that same money sent back, so it must not be subtracted again.
+        const net = Math.max(0, moneyBag(o.currentSubtotalPriceSet)+shipping);
         const chargeAmount=Math.max(0,net+taxes);
         const gateways=(o.paymentGatewayNames||[]).map((x:any)=>String(x).toLowerCase());
         const usesShopifyPayments=gateways.some((x:string)=>x.includes("shopify_payments")||x.includes("shopify payments")||x.includes("shop pay"));

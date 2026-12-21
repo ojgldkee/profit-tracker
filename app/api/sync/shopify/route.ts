@@ -59,7 +59,7 @@ export async function POST(){
     let feeSource = "shopify";
     const gross=amt(o.currentSubtotalPriceSet)+amt(o.currentTotalDiscountsSet);
     const discounts=amt(o.currentTotalDiscountsSet), refunds=amt(o.totalRefundedSet), shipping=amt(o.currentShippingPriceSet), taxes=amt(o.currentTotalTaxSet);
-    const net=Math.max(0,gross-discounts-refunds+shipping);
+    const net=Math.max(0, amt(o.currentSubtotalPriceSet)+shipping);
 
     if (useCustom && (customPct > 0 || customFlat > 0)) {
       paymentFees = (net * customPct) + customFlat;

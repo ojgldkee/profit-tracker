@@ -547,6 +547,12 @@
     const end=storeToday();
     const start=isoStart(Math.min(Math.max(state.range,1),3650));
     const byDay=Object.fromEntries((state.daily||[]).map(row=>[String(row.day).slice(0,10), n(row.net_revenue)]));
+    for(const order of state.orders||[]){
+      const day=orderDay(order);
+      if(!day) continue;
+      if(!byDay["__orders__"+day]){ byDay["__orders__"+day]=1; byDay[day]=0; }
+      byDay[day]+=shopifySales(order);
+    }
     const days=[];
     for(let day=start; day<=end; day=shiftDate(day,1)) days.push({day, value:byDay[day]||0});
     if(days.length<=45) return days.map(row=>({label:shortDay(row.day), value:row.value}));
@@ -565,7 +571,7 @@
       (state.orders||[]).forEach(o=>{
         if(!o.created_at) return;
         const stamp=zonedStamp(o.created_at);
-        if(stamp.hour>=0 && stamp.hour<24) values[stamp.hour]+=n(o.net_revenue);
+        if(stamp.hour>=0 && stamp.hour<24) values[stamp.hour]+=shopifySales(o);
       });
       const nowHour=zonedStamp(new Date().toISOString()).hour;
       points=values.slice(0, Math.max(1, nowHour+1)).map((value,hour)=>({label:hour===0?"12a":hour<12?hour+"a":hour===12?"12p":(hour-12)+"p", value}));
@@ -776,11 +782,37 @@
     });
   });
 
+  function orderDay(o){
+    if(!o?.created_at) return "";
+    return new Intl.DateTimeFormat("en-CA",{timeZone:storeZone(),year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(o.created_at));
+  }
+  function shopifySales(o){
+    if(o.gross_sales==null) return n(o.net_revenue);
+    return Math.max(0, n(o.gross_sales)-n(o.discounts)+n(o.shipping_revenue));
+  }
   const rawSummary=summary;
   summary=function(rows){
     const s=rawSummary(rows);
-    const profit=n(s.collected)-n(s.fees)-n(s.adSpend);
-    return Object.assign({},s,{cogs:0,expenses:0,preAd:n(s.collected)-n(s.fees),profit,margin:s.collected?profit/s.collected:0,profitOrder:n(s.orders)?profit/n(s.orders):0});
+    const days=new Set((rows||[]).map(row=>String(row.day).slice(0,10)));
+    const covered=new Set();
+    let fromOrders=0;
+    let saw=false;
+    for(const order of state.orders||[]){
+      const day=orderDay(order);
+      if(!day||!days.has(day)) continue;
+      saw=true;
+      covered.add(day);
+      fromOrders+=shopifySales(order);
+    }
+    let collected=saw?fromOrders:n(s.net);
+    if(saw){
+      for(const row of rows||[]){
+        const day=String(row.day).slice(0,10);
+        if(!covered.has(day)) collected+=n(row.net_revenue);
+      }
+    }
+    const profit=collected-n(s.fees)-n(s.adSpend);
+    return Object.assign({},s,{collected,preAd:collected-n(s.fees),profit,margin:collected?profit/collected:0,profitOrder:n(s.orders)?profit/n(s.orders):0,mer:n(s.adSpend)?collected/n(s.adSpend):0,aov:n(s.orders)?collected/n(s.orders):0});
   };
 
   document.querySelectorAll("#settings-tabs button").forEach(btn=>{

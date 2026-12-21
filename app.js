@@ -260,8 +260,8 @@ function shopifyLedgerReady(){
 function summary(rows=state.daily){
   const d=rows;
   const gross=sum(d,"gross_sales"),net=sum(d,"net_revenue"),orders=sum(d,"orders"),adSpend=sum(d,"ad_spend"),cogs=sum(d,"cogs"),fulfillment=sum(d,"fulfillment_cost"),fees=sum(d,"payment_fees"),variable=sum(d,"variable_costs"),refunds=sum(d,"refunds"),expenses=sum(d,"expenses"),shipping=sum(d,"shipping_revenue"),discounts=sum(d,"discounts"),reported=sum(d,"platform_purchase_value");
-  const withShipping=gross-discounts+shipping;
-  const collected=Math.abs(net-withShipping)<0.05?Math.max(0,net-refunds):net;
+  // net_revenue already has the refund removed once. Do not subtract refunds again.
+  const collected=net;
   const preAd=collected-cogs-fulfillment-fees-variable;
   const profit=preAd-adSpend-expenses;
   return {gross,net,orders,adSpend,cogs,fulfillment,fees,variable,refunds,expenses,shipping,discounts,collected,preAd,profit,reported,margin:collected?profit/collected:0,mer:adSpend?collected/adSpend:0,platformRoas:adSpend?reported/adSpend:0,aov:orders?collected/orders:0,cpa:orders?adSpend/orders:0,profitOrder:orders?profit/orders:0,breakEvenRoas:preAd>0?collected/preAd:0};
