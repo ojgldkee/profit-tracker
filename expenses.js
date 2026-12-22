@@ -66,11 +66,11 @@
 
   function niceCat(value){
     const key = String(value||"other").toLowerCase();
-    const names = {software:"Software",shopify:"Shopify",shopify_app:"Shopify app",ai:"AI",app:"App",email:"Email",ads:"Ad tools",processing:"Processing",fulfillment:"Fulfillment",shipping:"Shipping",hosting:"Hosting",design:"Design",contractor:"Contractor",creative:"Creative",banking:"Banking",other:"Other"};
+    const names = {software:"Software",shopify:"Shopify",shopify_app:"Shopify app",ai:"AI",app:"App",email:"Email",ads:"Ad tools",processing:"Processing",fulfillment:"Fulfillment",shipping:"Shipping",hosting:"Hosting",design:"Design",contractor:"Contractor",creative:"Creative",banking:"Banking",startup:"Startup costs",dispute_alert:"Confirmed dispute alert",other:"Other"};
     return names[key] || key.charAt(0).toUpperCase()+key.slice(1);
   }
   let openEdit = null;
-  const categories = [["software","Software"],["shopify","Shopify"],["shopify_app","Shopify app"],["ai","AI"],["app","App"],["email","Email"],["ads","Ad tools"],["processing","Processing"],["fulfillment","Fulfillment"],["shipping","Shipping"],["hosting","Hosting"],["design","Design"],["contractor","Contractor"],["creative","Creative"],["banking","Banking"],["other","Other"]];
+  const categories = [["software","Software"],["shopify","Shopify"],["shopify_app","Shopify app"],["ai","AI"],["app","App"],["email","Email"],["ads","Ad tools"],["processing","Processing"],["fulfillment","Fulfillment"],["shipping","Shipping"],["hosting","Hosting"],["design","Design"],["contractor","Contractor"],["creative","Creative"],["banking","Banking"],["startup","Startup costs"],["dispute_alert","Confirmed dispute alert"],["other","Other"]];
   const cadences = [["monthly","Monthly"],["weekly","Weekly"],["biweekly","Every 2 weeks"],["quarterly","Quarterly"],["yearly","Yearly"],["custom","Custom"],["once","One time"]];
   function options(list, selected){
     return list.map(([value,label])=>'<option value="'+value+'"'+(value===selected?" selected":"")+'>'+label+'</option>').join("");
@@ -97,11 +97,15 @@
     cancel?.classList.add("hidden");
     if(!form) return;
     form.reset();
+    form.elements.category.dispatchEvent(new Event("change"));
     if($("expense-cadence")) $("expense-cadence").value="monthly";
     $("every-days-label")?.classList.add("hidden");
   }
   async function saveFee(current, fields){
     const {label, amount, day, how, category, everyDays} = fields;
+    if(["startup","dispute_alert"].includes(category)&&how!=="once") throw new Error("Startup costs and confirmed dispute alerts must be one-time expenses.");
+    if(category==="dispute_alert" && (!(amount>0)||label.trim().replace(/^Disputely\s*[-–:]?\s*/i,"").length===0)) throw new Error("Enter the confirmed alert reference and billed amount.");
+    if(!current && category==="dispute_alert" && (state.expenses||[]).some(x=>x.category===category&&x.label===label&&x.day===day&&Number(x.amount)===amount)) throw new Error("An identical confirmed alert is already recorded.");
     const sameSchedule = current && current.kind==="series" && how===current.cadence && day===(current.day||day) && String(Number(current.every)||0)===String(Number(everyDays)||0);
     if(current && current.kind==="once" && how==="once"){
       const patch = {label, amount, category, day};
@@ -149,11 +153,15 @@
     for(const s of series) for(const d of s.days) if(d>=start && d<=end) inRange += Number(s.amount)||0;
     for(const x of once) if(x.day>=start && x.day<=end) inRange += Number(x.amount)||0;
     const burn = series.reduce((n,s)=>n+monthlyOf(s.amount, s.cadence, s.every), 0);
+    const startup=once.filter(x=>x.category==="startup"&&x.day>=start&&x.day<=end).reduce((total,x)=>total+Number(x.amount||0),0);
+    const actualAlerts=once.filter(x=>x.category==="dispute_alert"&&x.day>=start&&x.day<=end);
+    const alertAmount=actualAlerts.reduce((total,x)=>total+Number(x.amount||0),0);
     if(box){
       box.innerHTML =
-        '<article><span>Monthly software burn</span><b>'+money(burn,c)+'</b><small>'+money(burn*12,c)+' a year</small></article>'
+        '<article><span>Recurring monthly overhead</span><b>'+money(burn,c)+'</b><small>'+money(burn*12,c)+' a year</small></article>'
         +'<article><span>Bills in this range</span><b>'+money(inRange,c)+'</b><small>Repeating fees plus one-time bills</small></article>'
-        +'<article><span>Plans on the books</span><b>'+series.length+'</b><small>'+once.length+' one-time '+(once.length===1?'bill':'bills')+'</small></article>';
+        +'<article><span>Startup costs in range</span><b>'+money(startup,c)+'</b><small>One-time payments</small></article>'
+        +'<article><span>Confirmed alerts in range</span><b>'+money(alertAmount,c)+'</b><small>'+actualAlerts.length+' recorded alert fees</small></article>';
     }
     const today = storeToday();
     const cards = series.map(s=>{
@@ -235,6 +243,11 @@
     });
   });
   const form = $("expense-form");
+  if(form) form.elements.category.addEventListener("change",()=>{
+    if(["startup","dispute_alert"].includes(form.elements.category.value)){form.elements.cadence.value="once";$("every-days-label")?.classList.add("hidden");}
+    if(form.elements.category.value==="dispute_alert"){form.elements.label.placeholder="Disputely - alert ID";form.elements.day.required=true;}
+    else{form.elements.label.placeholder="Shopify plan";form.elements.day.required=false;}
+  });
   $("expense-cancel-edit")?.addEventListener("click", ()=>resetCreateForm());
   if(form){
     form.onsubmit = async (e)=>{

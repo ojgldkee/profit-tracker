@@ -190,7 +190,7 @@ async function loadData(){
   setBusy(true);
   try{
   const [dailyAll,ads,orders,products,catalog,expenses,creatives,creativeDaily,customerDaily,customerSummary,subscriptions,subscriptionSummary,subscriptionStatuses,cohortMonthly,cohortWeekly,anomalyAlerts,attributionSummary,attributionDaily,freshness,assets]=await Promise.all([
-    sb.from("daily_profit").select("*").eq("store_id",storeId).gte("day",extendedStart).order("day"),
+    sb.from("daily_profit").select("*").eq("store_id",storeId).gte("day",extendedStart).lte("day",storeToday()).order("day"),
     sb.from("ad_daily").select("*").eq("store_id",storeId).gte("day",currentStart).order("spend",{ascending:false}),
     sb.from("order_profitability").select("*").eq("store_id",storeId).gte("created_at",zonedMidnight(currentStart)).order("created_at",{ascending:false}).limit(500),
     sb.from("product_profitability").select("*").eq("store_id",storeId).order("gross_contribution",{ascending:false}).limit(200),
@@ -219,7 +219,7 @@ async function loadData(){
   state.reignTx=reignTx.data||[];
   for(const x of [dailyAll,ads,orders,products,catalog,expenses,creatives,creativeDaily,customerDaily,customerSummary,subscriptions,subscriptionSummary,subscriptionStatuses,cohortMonthly,cohortWeekly,anomalyAlerts,attributionSummary,attributionDaily,freshness,assets])if(x.error)console.warn(x.error);
   state.dailyAll=dailyAll.data||[];
-  state.daily=state.dailyAll.filter(x=>x.day>=currentStart);
+  state.daily=state.dailyAll.filter(x=>x.day>=currentStart&&x.day<=storeToday());
   const prevEnd=new Date(new Date(currentStart+"T00:00:00Z").getTime()-86400000).toISOString().slice(0,10);
   const prevStart=new Date(new Date(currentStart+"T00:00:00Z").getTime()-state.range*86400000).toISOString().slice(0,10);
   state.previousDaily=state.dailyAll.filter(x=>x.day>=prevStart&&x.day<=prevEnd);
@@ -329,7 +329,7 @@ function render(){
   }
   document.querySelectorAll("#range-chips button").forEach(b=>b.classList.toggle("active", Number(b.dataset.range)===Number(state.range)));
   const rebills=rebillSummary();
-  const withRebills=s.profit+rebills.amount;
+  const withRebills=s.profit; // Shopify payments must not be counted again from Reign.
   $("hero-profit").textContent=money(s.profit,currency);
   $("hero-margin").textContent=pct(s.margin)+" margin";
   $("hero-profit-order").textContent=money(s.profitOrder,currency)+" / order";
@@ -337,9 +337,9 @@ function render(){
   const health=!profitReady?"Incomplete":s.margin>=.25?"Strong":s.margin>=.1?"Watch":s.profit>=0?"Thin":"Losing";
   $("profit-health").textContent=health;$("profit-health").className=profitReady&&s.profit<0?"negative":"";
   $("hero-profit").textContent=profitReady?money(withRebills,currency):"—";
-  $("hero-margin").textContent=profitReady?"Profit with rebills":"Shopify sales required";
+  $("hero-margin").textContent=profitReady?"Net profit after recorded costs":"Shopify sales required";
   const missingSupplier=missingSupplierTitles().length;
-  $("hero-profit-order").textContent=profitReady?("Before supplier "+money(s.profit,currency)+(rebills.count?" · "+rebills.count+" rebills "+money(rebills.amount,currency):" · no rebills in this range")):"Profit not calculated";
+  $("hero-profit-order").textContent=profitReady?("Includes booked supplier costs, ads, fees and expenses"):"Profit not calculated";
   $("setup-banner").classList.toggle("hidden",state.orders.length>0||state.integrations.length>0);
 
   renderComparisons(currency);
@@ -1300,9 +1300,9 @@ async function loadFeeSettings(){
   }
   const board=$("mid-board");
   if(!board)return;
-  const rules=await sb.from("cost_rules").select("label,value,metadata,priority").eq("store_id",state.store.id).eq("active",true);
+  const rules=await sb.from("cost_rules").select("label,value,metadata,priority,active").eq("store_id",state.store.id);
   const rows=rules.data||[];
-  const mids=rows.filter(r=>(r.metadata||{}).role==="processor_mid");
+  const mids=rows.filter(r=>r.active&&(r.metadata||{}).role==="processor_mid");
   const alerts=rows.filter(r=>(r.metadata||{}).role==="alert_fee");
   const cash=v=>"$"+Number(v||0).toFixed(2);
   board.innerHTML=mids.map(r=>{
@@ -1317,7 +1317,9 @@ async function loadFeeSettings(){
       +'<li><span>Chargeback</span><b>'+cash(m.chargeback)+'</b></li>'
       +'<li><span>Representment</span><b>'+cash(m.representment)+'</b></li>'
       +'</ul><small>Interchange is billed on top of the 3.50%. The $25 monthly minimum is only charged if discount fees that month are under $25.</small></article>';
-  }).join("")+(alerts.length?'<article class="mid-card"><header><b>Disputely</b><span>Per alert</span></header><ul>'+alerts.map(r=>'<li><span>'+esc(String(r.label).replace("Disputely ",""))+'</span><b>'+cash(r.value)+' each</b></li>').join("")+'</ul><small>No invoices yet. These prices are saved and nothing is charged until an alert arrives.</small></article>':"");
+  }).join("")+(alerts.length?'<article class="mid-card"><header><b>Disputely</b><span>Per alert</span></header><ul>'+alerts.map(r=>'<li><span>'+esc(String(r.label).replace("Disputely ",""))+'</span><b>'+cash(r.value)+' each</b></li>').join("")+'</ul><small>Reference rates only. Never charged per order. Record each confirmed alert as a one-time expense with the actual amount and date.</small><button type="button" class="secondary small" id="record-alert-fee">Record confirmed alert</button></article>':"");
+  const addAlert=$("record-alert-fee");
+  if(addAlert) addAlert.onclick=()=>{openPage("expenses");const form=$("expense-form");if(!form)return;form.elements.label.value="Disputely - ";form.elements.category.value="dispute_alert";form.elements.cadence.value="once";form.elements.category.dispatchEvent(new Event("change"));form.elements.amount.focus();};
 }
 let feeBusy=false;
 async function saveFees(mode){

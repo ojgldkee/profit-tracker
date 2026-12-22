@@ -21,17 +21,18 @@
 
   async function loadTruthData(){
     state.lineItems=[];
+    state.lineItemsLoaded=false;
     state.qtyCosts=readLocalQty();
     state.costRules=[];
     if(!state.store?.id) return;
     const start=zonedMidnight(isoStart(state.range));
-    const narrow="product_title,variant_title,sku,quantity,gross_sales,discounts,refunds,cogs,orders!inner(id,store_id,order_name,created_at,net_revenue,gross_sales,refunds,financial_status,payment_fees,cogs)";
+    const narrow="product_title,variant_title,sku,quantity,gross_sales,discounts,refunds,cogs,orders!inner(id,store_id,order_name,created_at,net_revenue,gross_sales,refunds,financial_status,payment_fees,fulfillment_cost,variable_costs,cogs,is_test)";
     let res=await sb.from("order_items").select(narrow).eq("orders.store_id",state.store.id).gte("orders.created_at",start).limit(2000);
     if(res.error){
       console.warn(res.error);
-      res=await sb.from("order_items").select("product_title,variant_title,quantity,gross_sales,discounts,refunds,orders!inner(id,store_id,order_name,created_at,net_revenue,refunds,financial_status)").eq("orders.store_id",state.store.id).gte("orders.created_at",start).limit(2000);
+      res=await sb.from("order_items").select("product_title,variant_title,quantity,gross_sales,discounts,refunds,orders!inner(id,store_id,order_name,created_at,net_revenue,refunds,financial_status,is_test)").eq("orders.store_id",state.store.id).gte("orders.created_at",start).limit(2000);
     }
-    if(!res.error) state.lineItems=res.data||[];
+    if(!res.error){state.lineItemsLoaded=true;state.lineItems=(res.data||[]).filter(li=>!truthy(li.orders?.is_test));}
     const rules=await sb.from("cost_rules").select("id,kind,label,value,priority,active").eq("store_id",state.store.id).eq("active",true);
     if(!rules.error && rules.data){
       state.costRules=rules.data;
@@ -134,7 +135,7 @@
   }
   function productGroups(){
     const map=new Map();
-    for(const row of state.products||[]){
+    for(const row of (state.lineItemsLoaded?[]:(state.products||[]))){
       const key=row.product_title||"Product";
       const cur=map.get(key)||{title:key,orders:0,units:0,revenue:0,refunds:0};
       cur.orders+=n(row.orders); cur.units+=n(row.units_sold); cur.revenue+=n(row.net_revenue); cur.refunds+=n(row.refunds);
@@ -146,12 +147,19 @@
     const lines=state.lineItems||[];
     if(lines.length){
       const seen=new Map();
+      // Allocate order-level fees and net collected revenue using each line's share of the order.
+      // This preserves discounts/refunds and handles orders containing more than one product.
+      const orderWeights=new Map();
+      const weight=li=>Math.max(0,n(li.gross_sales)-n(li.discounts));
+      for(const li of lines){const key=li.orders?.id||li.orders?.order_name;if(!key)continue;const w=orderWeights.get(key)||{total:0,lines:0};w.total+=weight(li);w.lines++;orderWeights.set(key,w);}
       for(const li of lines){
         if(vipText(li.product_title)) continue;
         const key=li.product_title||"Product";
-        const g=seen.get(key)||{revenue:0,units:0,orders:new Set(),refunds:0,cost:0,costKnown:true,sawCost:false};
+        const g=seen.get(key)||{revenue:0,units:0,orders:new Set(),refunds:0,cost:0,costKnown:true,sawCost:false,fees:0,otherCosts:0,allocatedRevenue:0,allocatedKnown:true};
         const gross=n(li.gross_sales), disc=n(li.discounts), refunds=n(li.refunds);
         g.revenue+=gross-disc-refunds;
+        const o=li.orders||{}, keyForOrder=o.id||o.order_name, weights=orderWeights.get(keyForOrder);
+        if(weights && o.net_revenue!=null && o.payment_fees!=null){const fraction=weights.total>0?weight(li)/weights.total:1/weights.lines;g.allocatedRevenue+=n(o.net_revenue)*fraction;g.fees+=n(o.payment_fees)*fraction;g.otherCosts+=(n(o.fulfillment_cost)+n(o.variable_costs))*fraction;}else g.allocatedKnown=false;
         g.units+=Math.max(0,Math.round(n(li.quantity)||0));
         g.refunds+=refunds;
         if(li.orders?.order_name) g.orders.add(li.orders.order_name);
@@ -168,6 +176,9 @@
         cur.refunds=g.refunds;
         cur.cost=g.costKnown?g.cost:(g.sawCost?g.cost:null);
         cur.costPartial=!g.costKnown && g.sawCost;
+        cur.allocatedRevenue=g.allocatedKnown?g.allocatedRevenue:null;
+        cur.allocatedFees=g.allocatedKnown?g.fees:null;
+        cur.allocatedOrderCosts=g.allocatedKnown?g.otherCosts:null;
         cur.fromOrders=true;
         map.set(key,cur);
       }
@@ -175,12 +186,15 @@
     return [...map.values()].sort((a,b)=>b.revenue-a.revenue||a.title.localeCompare(b.title));
   }
   function spendForTitle(title){
-    const stop=new Set(["pack","with","your","this","from","that","tool","tools"]);
-    const words=String(title||"").toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>3 && !stop.has(w));
+    const stop=new Set(["pack","with","your","this","from","that","tool","tools","product","2027"]);
+    const tokens=v=>String(v||"").toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>3&&!stop.has(w));
+    const titles=[...new Set([...(state.catalog||[]).map(x=>x.title),...(state.lineItems||[]).map(x=>x.product_title)].filter(x=>x&&!ignoredCost(x)&&!vipText(x)))].map(name=>({name,words:tokens(name)}));
     let spend=0, matched=false;
     for(const a of (state.ads||[]).filter(onlySelectedAccount)){
-      const blob=((a.campaign_name||"")+" "+(a.adset_name||"")+" "+(a.ad_name||"")).toLowerCase();
-      if(words.length && words.some(w=>blob.includes(w))){spend+=n(a.spend); matched=true}
+      const blob=new Set(tokens((a.campaign_name||"")+" "+(a.adset_name||"")+" "+(a.ad_name||"")));
+      const candidates=titles.map(x=>({name:x.name,score:x.words.filter(w=>blob.has(w)).length})).filter(x=>x.score>0).sort((a,b)=>b.score-a.score);
+      // Never count the same ad against multiple products. Ambiguous names stay unallocated.
+      if(candidates.length && candidates[0].name===title && (candidates.length===1||candidates[0].score>candidates[1].score)){spend+=n(a.spend);matched=true;}
     }
     return {spend,matched};
   }
@@ -283,14 +297,14 @@
     const included=spendByAccount(state.ads);
     const names=accountLabel(included);
     const missing=supplierGap();
-    const cash=n(s.profit)-b.supplier;
-    const productAfterAds=b.adLeft-b.extraSupplier;
+    const cash=n(s.profit);
+    const productAfterAds=b.adLeft;
     const productContribution=b.adOrders.reduce((s0,o)=>s0+n(o.net_revenue)-n(o.payment_fees)-n(o.cogs)-n(o.fulfillment_cost)-n(o.variable_costs),0);
     const breakEven=b.adOrders.length?(productContribution-b.extraSupplier)/b.adOrders.length:0;
     if($("profit-board")){
       $("profit-board").innerHTML=ready?[
-        '<article class="profit-tile main"><p class="kicker">CASH PROFIT</p><h2>Sales minus ads, fees, and supplier</h2><b class="'+(cash>=0?"positive":"negative")+'">'+money(cash,c)+'</b><small>'+money(s.collected,c)+' collected − '+money(s.adSpend,c)+' ads − '+money(s.fees,c)+' fees − '+money(b.supplier,c)+' supplier. Monthly bills are not in this.</small></article>',
-        '<article class="profit-tile"><p class="kicker">PRODUCT ORDERS</p><h2>After the same ad spend</h2><b>'+money(productAfterAds,c)+'</b><small>'+money(b.adRev,c)+' from '+b.adOrders.length+' product order'+(b.adOrders.length===1?"":"s")+' − '+money(s.adSpend,c)+' ads, fees, and supplier. The VIP payment is not in this tile.</small></article>',
+        '<article class="profit-tile main"><p class="kicker">NET PROFIT</p><h2>After all recorded costs</h2><b class="'+(cash>=0?"positive":"negative")+'">'+money(cash,c)+'</b><small>'+money(s.collected,c)+' collected − '+money(s.adSpend,c)+' ads − '+money(s.fees,c)+' fees − '+money(s.cogs,c)+' supplier − '+money(n(s.fulfillment)+n(s.variable),c)+' other order costs − '+money(s.expenses,c)+' bills and startup costs.</small></article>',
+        '<article class="profit-tile"><p class="kicker">PRODUCT ORDERS</p><h2>After ads and recorded expenses</h2><b>'+money(productAfterAds,c)+'</b><small>'+money(b.adRev,c)+' from '+b.adOrders.length+' product order'+(b.adOrders.length===1?"":"s")+' − '+money(s.adSpend,c)+' ads, fees, supplier and recorded overhead. VIP payments are excluded.</small></article>',
         '<article class="profit-tile"><p class="kicker">ALREADY IN SALES</p><h2>VIP collected</h2><b>'+money(vip.shopify,c)+'</b><small>Already inside the '+money(s.collected,c)+'. It is not added again, even if Reign has the same charge.</small></article>',
         '<article class="profit-tile"><p class="kicker">NOT IN THE PROFIT NUMBER</p><h2>Future VIP</h2><b>'+money(vip.expected,c)+'</b><small>'+(vip.payerRate==null?"No payer rate yet, so this is $0 and it is not in the profit.":pct(vip.payerRate)+" of VIP bills get paid. Shown here only. Not added to profit.")+'</small></article>'
       ].join(""):'<article class="profit-tile main"><p class="kicker">CASH PROFIT</p><h2>Sales minus ads and fees</h2><b>—</b><small>Connect Shopify to calculate this.</small></article>';
@@ -300,7 +314,7 @@
       metric("Product sales",ready?money(b.adRev,c):"—",b.adOrders.length+" product orders"),
       metric("VIP in those sales",ready?money(vip.shopify,c):"—","Not extra profit"),
       metric("Ad spend",money(s.adSpend,c),"Subtracted in full"),
-      metric("Cash profit",ready?money(cash,c):"—","Sales − ads − fees − supplier",ready?(cash>=0?"good":"bad"):""),
+      metric("Net profit",ready?money(cash,c):"—","After supplier, ads, fees and overhead",ready?(cash>=0?"good":"bad"):""),
       metric("Break-even CPA",ready?money(breakEven,c):"—","Does not change the cash profit")
     ].join("");
     const accountRows=included.map(a=>'<div class="account-profit-row"><div><b>'+esc(a.provider.toUpperCase())+'</b><span>'+esc(a.name)+'</span><small>'+esc(a.account_id)+'</small></div><strong>'+money(a.spend,c)+'</strong></div>').join("");
@@ -313,11 +327,12 @@
       ["VIP already inside that",vip.shopify,"memo"],
       ["Payment fees",-s.fees,"minus"],
       ["Ad spend",-s.adSpend,"minus"],
-      ["Monthly bills, not in this number",s.expenses,"memo"],
-      [b.supplierKnown?"Supplier cost":"Supplier cost, known orders",-b.supplier,"minus"],
-      ["Cash profit",cash,"final"]
+      [b.supplierKnown?"Supplier cost":"Supplier cost, known orders",-s.cogs,"minus"],
+      ["Fulfillment and other order costs",-(n(s.fulfillment)+n(s.variable)),"minus"],
+      ...expenseBreakdown(s).map(([label,amount])=>[label,-amount,"minus"]),
+      ["Net profit",cash,"final"]
     ];
-    if($("profit-window")) $("profit-window").textContent="Cash profit is Shopify sales minus payment fees, ad spend, and supplier cost. Monthly bills are saved on Expenses and are not in this number. The VIP order is already inside sales. Reign is not added on top.";
+    if($("profit-window")) $("profit-window").textContent="Net profit uses Shopify revenue after refunds, less supplier and fulfillment costs, processing fees, ads, recurring bills, startup costs and confirmed dispute alerts. VIP already in Shopify is not added again. Missing supplier or ad data makes this provisional.";
     const max=Math.max(1,s.collected,Math.abs(cash));
     $("waterfall").innerHTML=!ready?'<div class="empty">Connect and sync Shopify before viewing profit.</div>':rows.map(r=>'<div class="water-row '+r[2]+'"><span>'+esc(r[0])+'</span><div class="water-track"><i style="width:'+Math.min(100,Math.abs(r[1])/max*100)+'%"></i></div><b>'+(r[1]<0?"−":"")+money(Math.abs(r[1]),c)+'</b></div>').join("");
     window.__truthBooks={b,s,c,breakEven,cash};
@@ -454,6 +469,8 @@
     const tiers=(state.qtyCosts||{})[p.title]||{};
     const tierRows=Object.keys(tiers).sort((a,b)=>Number(a)-Number(b)).map(q=>'<div class="qty-line"><span>'+esc(q)+'-pack</span><b>'+money(tiers[q],c)+'</b><button type="button" class="secondary qty-remove" data-qty="'+esc(q)+'">Remove</button></div>').join("");
     const ad=spendForTitle(p.title);
+    const beforeAds=p.allocatedRevenue!=null&&p.allocatedFees!=null&&cost!=null&&!p.costPartial?p.allocatedRevenue-cost-p.allocatedFees-n(p.allocatedOrderCosts):null;
+    const afterAds=beforeAds!=null&&ad.matched?beforeAds-ad.spend:null;
     const spent=supplierSpend(p.title);
     const vipShare=vip.expected*(p.orders?p.orders/adOrders:0);
     detail.innerHTML='<article class="product-card" data-title="'+esc(p.title)+'" data-product="'+esc(id)+'" data-revenue="'+p.revenue+'" data-units="'+p.units+'">'
@@ -466,7 +483,8 @@
       +'<div class="qty-box"><span>Pack cost</span><p>Each pack size keeps its own price. A 3-pack is not three times the 1-pack. Orders you already bought use the real receipt, not this average.</p>'+tierRows
       +'<div class="qty-add-row"><input class="qty-n" inputmode="numeric" placeholder="Qty"><input class="qty-cost" inputmode="decimal" placeholder="Cost"><button type="button" class="secondary qty-add">Save pack</button></div></div>'
       +'<div class="profit-pair"><div><span>Profit after supplier</span><b class="'+(profit!=null&&profit<0?"negative":"")+'">'+(profit==null?"—":money(profit,c))+'</b></div><div><span>Supplier on these orders</span><b>'+(cost==null?"Not set":money(cost,c))+'</b></div></div>'
-      +'<div class="mini-grid"><div class="mini-stat"><span>Ad spend</span><b>'+(ad.matched?money(ad.spend,c):"—")+'</b></div><div class="mini-stat"><span>Expected VIP</span><b>'+money(vipShare,c)+'</b></div></div>'
+      +'<div class="mini-grid"><div class="mini-stat"><span>Allocated processing fees</span><b>'+(p.allocatedFees==null?"—":money(p.allocatedFees,c))+'</b></div><div class="mini-stat"><span>Contribution before ads</span><b>'+(beforeAds==null?"Incomplete":money(beforeAds,c))+'</b></div><div class="mini-stat"><span>Matched ad spend</span><b>'+(ad.matched?money(ad.spend,c):"Unallocated")+'</b></div><div class="mini-stat"><span>Est. contribution after matched ads</span><b>'+(afterAds==null?"Incomplete":money(afterAds,c))+'</b></div></div><p class="muted">Product contribution allocates actual order revenue and fees by line share. Ad matching is name-based; unmatched ads, store overhead and startup costs remain in store-level net profit.</p>'
+      +'<div class="mini-grid"><div class="mini-stat"><span>Expected VIP (not collected)</span><b>'+money(vipShare,c)+'</b></div></div>'
       +'</article>';
     detail.querySelectorAll("img").forEach(img=>{ img.onerror=()=>img.remove(); });
     const card=detail.querySelector(".product-card");
@@ -618,6 +636,13 @@
       +'<polyline points="'+line+'" fill="none" stroke="#8ec2ff" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"></polyline>'
       +dots+axis+'</svg><p class="chart-note">Highest '+esc(peak.label)+' · '+money(peak.value,currency)+'</p>';
   }
+  function expenseBreakdown(s){
+    const start=isoStart(state.range), end=storeToday();
+    const inRange=(state.expenses||[]).filter(x=>x.day>=start&&x.day<=end);
+    const startup=inRange.filter(x=>x.category==="startup").reduce((total,x)=>total+n(x.amount),0);
+    const alerts=inRange.filter(x=>x.category==="dispute_alert").reduce((total,x)=>total+n(x.amount),0);
+    return [["Startup costs",startup],["Confirmed dispute-alert fees",alerts],["Recurring bills and other expenses",n(s.expenses)-startup-alerts]];
+  }
   function paintChrome(){
     const c=state.store?.currency||"USD";
     const s=summary();
@@ -625,14 +650,14 @@
     const vip=b.vip;
     const missing=supplierGap();
     const label=document.querySelector(".hero .label");
-    if(label) label.textContent="CONTRIBUTION";
-    const honest=n(s.collected)-n(s.fees)-n(s.adSpend)-b.supplier;
+    if(label) label.textContent="NET PROFIT";
+    const honest=n(s.profit);
     const hero=$("hero-profit");
     if(hero && shopifyLedgerReady()){
       hero.textContent=money(honest,c);
       hero.className="hero-value "+(honest>=0?"positive":"negative");
     }
-    if($("hero-margin")) $("hero-margin").textContent=money(s.collected,c)+" sales − "+money(s.adSpend,c)+" ads − "+money(s.fees,c)+" fees − "+money(b.supplier,c)+" supplier";
+    if($("hero-margin")) $("hero-margin").textContent=money(s.collected,c)+" sales − "+money(s.adSpend,c)+" ads − "+money(s.fees,c)+" fees − "+money(s.cogs,c)+" supplier − "+money(n(s.fulfillment)+n(s.variable)+n(s.expenses),c)+" other costs";
     const refunds=n(s.refunds);
     const tax=readTax();
     const rate=taxRateOf(tax);
@@ -645,7 +670,7 @@
       const where=[tax.region, tax.country].filter(Boolean).join(", ");
       preview.textContent=rate
         ? "Estimate is "+(rate*100).toFixed(2)+"% for "+(where||"this business")+". On this range that is "+money(taxCash,c)+" and leaves "+money(afterTax,c)+"."
-        : "Tax is off. Contribution stays sales minus ads and fees.";
+        : "Tax estimate is off. Net profit remains before estimated income tax.";
     }
     const explain=$("margin-explain");
     if(explain){
@@ -655,19 +680,21 @@
         refunds>0.004?line("Refunds", money(refunds,c), "Already taken out of sales. They are not profit and they are not a cost you still have."):"",
         line("Ad spend", money(s.adSpend,c), "Every connected ad account in this range."),
         line("Card fees", money(s.fees,c), "Shopify's fee, or the processor rate on Expenses."),
-        line("Supplier", money(b.supplier,c), missing.length?"Known orders only. "+missing.length+" products still have no price.":"Paid cost, plus an estimate for orders not bought yet."),
-        line("Contribution", money(honest,c), "Sales − ads − card fees − supplier. Monthly bills are not in this."),
-        line("Margin", pct(margin), "Contribution divided by sales."),
+        line("Supplier", money(s.cogs,c), missing.length?"Known booked costs only. "+missing.length+" products still have no price.":"Paid costs and recorded estimates for outstanding orders."),
+        line("Fulfillment and other order costs",money(n(s.fulfillment)+n(s.variable),c),"Recorded costs; alert fees are not per-order charges."),
+        ...expenseBreakdown(s).map(([label,amount])=>line(label,money(amount,c),"Included on the recorded expense date.")),
+        line("Net profit", money(honest,c), "Revenue after all recorded costs."),
+        line("Margin", pct(margin), "Net profit divided by revenue."),
         rate?line("After tax", money(afterTax,c), money(taxCash,c)+" estimated. Nothing is taxed when contribution is negative."):line("Tax", "Off", "Add an LLC or state percent on the Tax tab. It will not change the sales number.")
       ].join("");
     }
-    if($("hero-profit-order")) $("hero-profit-order").textContent=Math.round(n(s.orders))+" orders · "+pct(margin)+" margin. Monthly bills are not in this number.";
+    if($("hero-profit-order")) $("hero-profit-order").textContent=Math.round(n(s.orders))+" orders · "+pct(margin)+" margin after all recorded costs.";
     if($("profit-health")){
       $("profit-health").textContent=missing.length?"Missing a few costs":(honest>=0?"In the green":"Losing");
       $("profit-health").className=honest<0?"negative":"positive";
     }
     const healthSmall=document.querySelector(".profit-health small");
-    if(healthSmall) healthSmall.textContent=missing.length?"Known supplier cost is already subtracted. "+missing.length+" products still have no price.":"Sales minus ads, card fees, and supplier. Monthly bills are not in this.";
+    if(healthSmall) healthSmall.textContent=missing.length?"Known supplier cost is already subtracted. "+missing.length+" products still have no price.":"Revenue after all recorded costs, including recurring bills and startup expenses.";
     const today=storeToday();
     const monthStart=today.slice(0,8)+"01";
     const monthName=new Intl.DateTimeFormat("en-US",{month:"long",timeZone:"UTC"}).format(new Date(monthStart+"T12:00:00Z"));
@@ -686,21 +713,21 @@
     const salesMove=deltaText(s.collected, ySum.collected);
     const orderCount=Math.round(n(s.orders));
     if(board){
-      const expenses=n(s.adSpend)+n(s.fees)+b.supplier;
-      const profitMove=deltaText(honest, n(ySum.collected)-n(ySum.fees)-n(ySum.adSpend)-n(ySum.cogs));
+      const expenses=n(s.adSpend)+n(s.fees)+n(s.cogs)+n(s.fulfillment)+n(s.variable)+n(s.expenses);
+      const profitMove=deltaText(honest, n(ySum.profit));
       const profitClass=profitMove.startsWith("-")?"down":"up";
       const salesClass=String(salesMove).startsWith("-")?"down":"up";
       board.className="simple";
       board.innerHTML=
         '<div class="simple-profit"><span>Profit</span><b class="'+(honest>=0?"positive":"negative")+'">'+money(honest,c)+'</b>'
         +'<p><em class="'+profitClass+'">'+esc(profitMove)+'</em> vs yesterday · '+pct(margin)+' margin</p>'
-        +'<small>Sales minus ads, card fees, and supplier.'+(missing.length?" "+missing.length+" products still have no price.":"")+' Monthly bills are not in this.</small></div>'
+        +'<small>Revenue after all recorded costs.'+(missing.length?" "+missing.length+" products still have no price.":"")+'</small></div>'
         +'<div class="simple-stats">'
         +'<article><span>Revenue</span><b>'+money(s.collected,c)+'</b><small>'+orderCount+' order'+(orderCount===1?"":"s")+' · <em class="'+salesClass+'">'+esc(salesMove)+'</em> vs yesterday</small></article>'
-        +'<article><span>Expenses</span><b>'+money(expenses,c)+'</b><small>'+money(s.adSpend,c)+' ads · '+money(s.fees,c)+' card fees · '+money(b.supplier,c)+' supplier</small></article>'
+        +'<article><span>Expenses</span><b>'+money(expenses,c)+'</b><small>'+money(s.adSpend,c)+' ads · '+money(s.fees,c)+' card fees · '+money(s.cogs,c)+' supplier · '+money(n(s.fulfillment)+n(s.variable)+n(s.expenses),c)+' other costs</small></article>'
         +'<article><span>Refunds</span><b>'+money(refunds,c)+'</b><small>'+(refunds>0.004?"Already taken out of revenue":"No refunds in this range")+'</small></article>'
         +'</div>'
-        +'<p class="simple-month">'+esc(monthName)+' so far <b>'+money(month.collected,c)+'</b> · '+Math.round(n(month.orders))+' orders'
+        +'<p class="simple-month">'+esc(monthName)+' so far <b>'+money(month.collected,c)+'</b> revenue · '+Math.round(n(month.orders))+' orders · net profit <b>'+money(month.profit,c)+'</b>'
         +(rate?' · after tax <b>'+money(afterTax,c)+'</b>':'')+'</p>';
     }
     const chartCard=document.querySelector("#page-overview .chart-card");
@@ -741,6 +768,7 @@
     }
 
     const spendNotes=missingSpendNotes();
+    for(const x of (state.integrations||[]).filter(x=>["meta","tiktok","google"].includes(x.provider)&&x.status==="needs_credentials")){const el=$("alerts");if(el)el.insertAdjacentHTML("afterbegin",'<div class="alert warn"><i></i><div><b>'+esc(x.provider.toUpperCase())+' needs reconnection</b><p>Ad spend may be missing. The profit number is provisional until the account is synced.</p></div></div>');}
     const box=$("alerts");
     if(box && spendNotes.length){
       const extra=spendNotes.map(function(note){
@@ -813,30 +841,7 @@
     if(o.gross_sales==null) return n(o.net_revenue);
     return Math.max(0, n(o.gross_sales)-n(o.discounts)+n(o.shipping_revenue));
   }
-  const rawSummary=summary;
-  summary=function(rows){
-    const s=rawSummary(rows);
-    const days=new Set((rows||[]).map(row=>String(row.day).slice(0,10)));
-    const covered=new Set();
-    let fromOrders=0;
-    let saw=false;
-    for(const order of state.orders||[]){
-      const day=orderDay(order);
-      if(!day||!days.has(day)) continue;
-      saw=true;
-      covered.add(day);
-      fromOrders+=shopifySales(order);
-    }
-    let collected=saw?fromOrders:n(s.net);
-    if(saw){
-      for(const row of rows||[]){
-        const day=String(row.day).slice(0,10);
-        if(!covered.has(day)) collected+=n(row.net_revenue);
-      }
-    }
-    const profit=collected-n(s.fees)-n(s.adSpend);
-    return Object.assign({},s,{collected,preAd:collected-n(s.fees),profit,margin:collected?profit/collected:0,profitOrder:n(s.orders)?profit/n(s.orders):0,mer:n(s.adSpend)?collected/n(s.adSpend):0,aov:n(s.orders)?collected/n(s.orders):0});
-  };
+  // The canonical daily ledger already deducts refunds, booked COGS, fulfillment, processing, variable costs, ads and overhead exactly once.
 
   document.querySelectorAll("#settings-tabs button").forEach(btn=>{
     btn.addEventListener("click", ()=>{

@@ -464,6 +464,7 @@ Deno.serve(async (req) => {
   if (action === "saveCostRule") {
     const allowed = ["fulfillment_per_order","shipping_per_order","payment_percent","variable_per_order","revenue_percent","daily_fixed","monthly_fixed"];
     if (!allowed.includes(body.kind)) return json({error:"Unsupported cost rule"},400);
+    if(body.kind==="variable_per_order" && (body.metadata?.role==="alert_fee" || body.metadata?.unit==="alert" || /disputely/i.test(String(body.label||"")))) return json({error:"Dispute alerts must be recorded as actual one-time expenses, not per-order rules."},400);
     const value = num(body.value);
     if (value < 0) return json({error:"Cost cannot be negative"},400);
     const ins = await admin.from("cost_rules").insert({
@@ -642,7 +643,7 @@ Deno.serve(async (req) => {
 
       const {data:rules} = await admin.from("cost_rules").select("*").eq("store_id",store.id).eq("active",true);
       const fulfillmentRule = (rules||[]).filter((r:any)=>r.kind==="fulfillment_per_order").sort((a:any,b:any)=>b.priority-a.priority)[0];
-      const variableRule = (rules||[]).filter((r:any)=>r.kind==="variable_per_order").sort((a:any,b:any)=>b.priority-a.priority)[0];
+      const variableRule = (rules||[]).filter((r:any)=>r.kind==="variable_per_order" && r.metadata?.role!=="alert_fee" && r.metadata?.unit!=="alert" && !/disputely/i.test(String(r.label||""))).sort((a:any,b:any)=>b.priority-a.priority)[0];
       let written = 0, attributed = 0, subscriptions = 0;
 
       const parseUrl=(value:any)=>{
