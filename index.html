@@ -57,6 +57,7 @@
       <button data-page="creatives"><i class="fa-solid fa-photo-film"></i><span>Creatives</span></button>
       <button data-page="customers"><i class="fa-solid fa-users"></i><span>Customers</span></button>
       <button data-page="subscriptions"><i class="fa-solid fa-arrows-rotate"></i><span>Subscriptions</span></button>
+      <button data-page="payments"><i class="fa-solid fa-credit-card"></i><span>Payments</span></button>
       <button data-page="orders"><i class="fa-solid fa-receipt"></i><span>Orders</span></button>
       <button data-page="products"><i class="fa-solid fa-box"></i><span>Products</span></button>
       <button data-page="expenses"><i class="fa-solid fa-wallet"></i><span>Expenses</span></button>
@@ -257,6 +258,22 @@
       </article>
     </section>
 
+    <section id="page-payments" class="page">
+      <div class="metric-grid" id="payment-metrics"></div>
+      <article class="card">
+        <div class="card-head"><div><p class="kicker">REIGN · PROCESSOR BREAKDOWN</p><h2>Gross payments, fees and reserves</h2></div></div>
+        <p id="payment-note" class="muted">Loading payment ledger…</p>
+        <div class="table-wrap"><table><thead><tr><th>Processor</th><th>Paid</th><th>Gross</th><th>Refunds</th><th>Voids</th><th>Declined attempts</th><th>Est. fees</th><th>Est. reserve</th><th>Est. proceeds*</th></tr></thead><tbody id="payment-processors"></tbody></table></div>
+        <p class="muted">*Gross less refunds, estimated fees and estimated reserve; excludes unapplied voids, disputes, adjustments and releases. Not a bank balance or actual payout. Reserves are withheld cash, not P&amp;L expenses. Reign transactions are not added again to Shopify revenue.</p>
+      </article>
+      <article class="card">
+        <div class="card-head"><div><p class="kicker">REIGN TRANSACTIONS</p><h2>Payment activity</h2></div></div>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;margin:12px 0"><label>Processor <select id="payment-filter-processor"><option value="">All</option></select></label><label>Activity <select id="payment-filter-status"><option value="">All</option><option value="paid">Paid</option><option value="failed">Failed</option><option value="pending">Pending</option><option value="refund">Refund</option><option value="void">Void</option><option value="pre_auth">Authorization</option></select></label><label>Search ID <input id="payment-search" type="search" placeholder="Transaction or order ID"></label></div>
+        <p id="payment-count" class="muted"></p>
+        <div class="table-wrap"><table><thead><tr><th>Date</th><th>Processor</th><th>Transaction type</th><th>Outcome</th><th>Amount</th><th>Subscription</th><th>Transaction ID</th><th>Order ID</th></tr></thead><tbody id="payment-transactions"></tbody></table></div>
+        <button type="button" id="payment-more" class="btn" hidden>Show more</button>
+      </article>
+    </section>
     <section id="page-orders" class="page">
       <div class="metric-grid" id="orders-metrics"></div>
       <article class="card"><div class="card-head"><div><p class="kicker">ORDER LEDGER</p><h2>Profit by order</h2></div></div>
@@ -575,9 +592,10 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"></script>
-<script src="./app.js?v=37"></script>
+<script src="./app.js?v=38"></script>
 <script src="./expenses.js?v=41"></script>
 <script src="./economics.js?v=35"></script>
-<script src="./truth.js?v=46"></script>
+<script src="./truth.js?v=47"></script>
+<script src="./payments.js?v=1"></script>
 </body>
 </html>

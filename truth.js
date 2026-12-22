@@ -83,6 +83,7 @@
     const vipOrders=(state.orders||[]).filter(isVipOrder);
     const vipAmounts=new Set(vipOrders.map(o=>Math.round(n(o.net_revenue)*100)).filter(v=>v>0));
     return reignCharges().filter(t=>{
+      if(!reignSaleType(t)) return false;
       if(customers.size && customers.has(String(t.customer_id||""))) return true;
       if(!customers.size && vipAmounts.has(Math.round(n(t.amount_cents)))) return true;
       return false;

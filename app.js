@@ -128,7 +128,7 @@ function openPage(page){
   document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("active",b.dataset.page===page));
   document.querySelectorAll(".page").forEach(p=>p.classList.toggle("active",p.id==="page-"+page));
   $("page-title").textContent=page[0].toUpperCase()+page.slice(1);
-  $("page-kicker").textContent=({overview:"FINANCIAL TRUTH",profit:"CONTRIBUTION ECONOMICS",ads:"MEDIA PERFORMANCE",creatives:"CREATIVE ECONOMICS",customers:"CUSTOMER ECONOMICS",subscriptions:"SUBSCRIPTION ECONOMICS",orders:"ORDER ECONOMICS",products:"PRODUCT ECONOMICS",expenses:"COST CONTROL",settings:"DATA CONNECTIONS"})[page]||"PROFIT TRACKER";
+  $("page-kicker").textContent=({overview:"FINANCIAL TRUTH",profit:"CONTRIBUTION ECONOMICS",ads:"MEDIA PERFORMANCE",creatives:"CREATIVE ECONOMICS",customers:"CUSTOMER ECONOMICS",subscriptions:"SUBSCRIPTION ECONOMICS",payments:"PAYMENTS & CASH FLOW",orders:"ORDER ECONOMICS",products:"PRODUCT ECONOMICS",expenses:"COST CONTROL",settings:"DATA CONNECTIONS"})[page]||"PROFIT TRACKER";
   if(page==="profit" && state.session && state.store?.id){
     state.range=1;
     if($("range-select"))$("range-select").value="1";
@@ -212,7 +212,15 @@ async function loadData(){
     sb.from("creatives").select("provider,account_id,ad_id,ad_name,campaign_name,adset_name,thumbnail_url,media_url,media_type,primary_text,headline,first_seen_at,metadata").eq("store_id",storeId)
   ]);
   const reignSubs=await sb.from("reign_subscriptions").select("reign_id,status,product_names,price_cents,currency,next_billing_at,billing_cycle,customer_id").eq("store_id",storeId);
-  const reignTx=await sb.from("reign_transactions").select("reign_id,created_at,type,subscription_type,outcome,amount_cents,currency,billing_cycle,is_salvage,is_upsell,customer_id").eq("store_id",storeId).order("created_at",{ascending:false}).limit(1000);
+  const reignTx={data:[],error:null};
+  state.reignTxIncomplete=false;
+  for(let offset=0;offset<10000;offset+=1000){
+    const page=await sb.from("reign_transactions").select("reign_id,created_at,type,subscription_type,outcome,amount_cents,currency,billing_cycle,is_salvage,is_upsell,customer_id,processor,order_id").eq("store_id",storeId).order("created_at",{ascending:false}).order("reign_id",{ascending:false}).range(offset,offset+999);
+    if(page.error){reignTx.error=page.error;state.reignTxIncomplete=true;break}
+    reignTx.data.push(...(page.data||[]));
+    if((page.data||[]).length<1000)break;
+    if(offset===9000)state.reignTxIncomplete=true;
+  }
   if(reignSubs.error)console.warn(reignSubs.error);
   if(reignTx.error)console.warn(reignTx.error);
   state.reignSubs=reignSubs.data||[];
@@ -272,10 +280,13 @@ function metric(label,value,sub="",tone=""){
   const icon=icons[label]||"fa-chart-simple";
   return '<button type="button" class="metric metric-click '+tone+'" data-metric="'+esc(label)+'"><i class="fa-solid '+icon+' metric-icon"></i><span>'+esc(label)+'</span><b>'+esc(value)+'</b><small>'+esc(sub)+'</small></button>';
 }
+function reignSaleType(t){return ["direct_sale","direct_sale_no_vault","capture"].includes(t.type)}
+function reignPaid(t){return t.outcome==="succeeded"&&reignSaleType(t)}
+function reignSubscriptionAttempt(t){return (t.subscription_type==="initial"||t.subscription_type==="rebill"||n(t.billing_cycle)>=1)&&(reignSaleType(t)||t.type==="pre_auth")}
 function rebillSummary(){
   const start=isoStart(state.range), end=storeToday();
   const rows=(state.reignTx||[]).filter(t=>{
-    if(t.outcome!=="succeeded") return false;
+    if(!reignPaid(t)) return false;
     if(!(t.subscription_type==="rebill"||n(t.billing_cycle)>=1)) return false;
     if(!t.created_at) return false;
     const day=new Intl.DateTimeFormat("en-CA",{timeZone:storeZone(),year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(t.created_at));
@@ -632,7 +643,7 @@ function renderCustomers(currency){
 function renderSubscriptions(currency){
   const reign=state.integrations.find(x=>x.provider==="reign"&&x.status==="connected");
   const subs=state.reignSubs||[];
-  const tx=state.reignTx||[];
+  const tx=(state.reignTx||[]).filter(reignSubscriptionAttempt);
   const table=$("subscriptions-body")?.closest("table");
   if(reign||subs.length){
     const byCustomer=new Map();
@@ -640,14 +651,14 @@ function renderSubscriptions(currency){
       const key=t.customer_id||"";
       if(!byCustomer.has(key))byCustomer.set(key,{ok:0,bad:0,pending:0});
       const row=byCustomer.get(key);
-      if(t.outcome==="succeeded")row.ok+=1;
+      if(reignPaid(t))row.ok+=1;
       else if(t.outcome==="failed")row.bad+=1;
-      else row.pending+=1;
+      else if(t.outcome==="pending")row.pending+=1;
     });
     const active=subs.filter(x=>x.status==="active");
     const canceled=subs.filter(x=>x.status==="canceled");
     const salvage=subs.filter(x=>x.status==="salvage");
-    const went=tx.filter(x=>x.outcome==="succeeded");
+    const went=tx.filter(reignPaid);
     const failed=tx.filter(x=>x.outcome==="failed");
     const pending=tx.filter(x=>x.outcome==="pending");
     const dollars=rows=>rows.reduce((s,x)=>s+n(x.amount_cents),0)/100;
