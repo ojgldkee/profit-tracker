@@ -58,6 +58,7 @@
       <button data-page="customers"><i class="fa-solid fa-users"></i><span>Customers</span></button>
       <button data-page="subscriptions"><i class="fa-solid fa-arrows-rotate"></i><span>Subscriptions</span></button>
       <button data-page="payments"><i class="fa-solid fa-credit-card"></i><span>Payments</span></button>
+      <button data-page="planning"><i class="fa-solid fa-calendar-days"></i><span>Planning</span></button>
       <button data-page="orders"><i class="fa-solid fa-receipt"></i><span>Orders</span></button>
       <button data-page="products"><i class="fa-solid fa-box"></i><span>Products</span></button>
       <button data-page="expenses"><i class="fa-solid fa-wallet"></i><span>Expenses</span></button>
@@ -272,6 +273,36 @@
         <p id="payment-count" class="muted"></p>
         <div class="table-wrap"><table><thead><tr><th>Date</th><th>Processor</th><th>Transaction type</th><th>Outcome</th><th>Amount</th><th>Subscription</th><th>Transaction ID</th><th>Order ID</th></tr></thead><tbody id="payment-transactions"></tbody></table></div>
         <button type="button" id="payment-more" class="btn" hidden>Show more</button>
+      </article>
+    </section>
+    <section id="page-planning" class="page">
+      <div id="planning-status" class="card muted">Loading planning data…</div>
+      <article class="card"><div class="card-head"><div><p class="kicker">DAILY PERFORMANCE · SELECTED RANGE</p><h2>Rebill-day profit history</h2></div></div>
+        <p class="muted">Shopify profit is the accounting ledger. Reign charges are shown alongside it, never added a second time. Supplier payments are cash events, not a second COGS deduction.</p>
+        <div id="planning-history-summary" class="metric-grid"></div>
+        <div class="table-wrap"><table><thead><tr><th>Day</th><th>Sales net</th><th>First sub paid</th><th>Renewals paid</th><th>Sub failures*</th><th>Ads</th><th>Booked COGS</th><th>Supplier paid†</th><th>Other costs</th><th>Net profit</th></tr></thead><tbody id="planning-history"></tbody></table></div><p class="muted">*Failed attempts, not customers. †Recorded supplier purchase date; not verified bank settlement.</p>
+      </article>
+      <article class="card"><div class="card-head"><div><p class="kicker">ACQUISITION ECONOMICS</p><h2>Break-even CPA and customer recovery</h2></div></div>
+        <div id="planning-cpa" class="metric-grid"></div><p id="planning-cpa-note" class="muted"></p>
+        <div class="table-wrap"><table><thead><tr><th>Acquisition day</th><th>New customers</th><th>First-order contribution</th><th>Later realized contribution</th><th>Ad spend</th><th>Recovered after ads</th><th>Break-even CPA*</th></tr></thead><tbody id="planning-cohorts"></tbody></table></div><p class="muted">*Blended ceiling across all tracked acquisition channels, before fixed overhead. Cohorts count only Shopify customers marked new with stable IDs. Future Reign charges are excluded; later matched Shopify orders count once.</p>
+      </article>
+      <article class="card"><div class="card-head"><div><p class="kicker">SUPPLIER LIABILITIES</p><h2>Fulfillment cash still required</h2></div></div><div id="planning-supplier-metrics" class="metric-grid"></div><p id="planning-supplier-note" class="muted"></p>
+        <div class="table-wrap"><table><thead><tr><th>Order</th><th>Product</th><th>Outstanding estimate</th><th>Status</th></tr></thead><tbody id="planning-supplier"></tbody></table></div>
+      </article>
+      <article class="card"><div class="card-head"><div><p class="kicker">NEXT 30 DAYS</p><h2>Subscription and cash-flow forecast</h2></div></div>
+        <div style="display:flex;flex-wrap:wrap;gap:12px;margin:12px 0">
+          <label>Successful billing % <input id="planning-rate" type="number" min="0" max="100" step="5" value="75"></label>
+          <label>Daily ad budget ($) <input id="planning-ads" type="number" min="0" step="1" placeholder="Recent average"></label>
+          <label>Additional supplier buffer ($) <input id="planning-buffer" type="number" min="0" step="1" value="0"></label>
+          <label>Starting available cash ($, optional) <input id="planning-opening" type="number" step="0.01" placeholder="Bank balance"></label>
+        </div><div id="planning-forecast-metrics" class="metric-grid"></div><p id="planning-forecast-note" class="muted"></p>
+        <div class="table-wrap"><table><thead><tr><th>Date</th><th>Active scheduled</th><th>Expected gross</th><th>Est. fee</th><th>Est. reserve</th><th>Bills</th><th>Supplier</th><th>Ads</th><th>Net cash change</th><th>Cumulative change</th></tr></thead><tbody id="planning-forecast"></tbody></table></div>
+        <p class="muted">Planning scenario, not guaranteed deposits. Assumes projected successful payments use the configured KURV rate and settle the same day; actual payout timing, other processors, disputed funds, reserve releases and future product sales are not included. Supplier estimates allocated to day one for caution.</p>
+      </article>
+      <article class="card"><div class="card-head"><div><p class="kicker">DISPUTE COSTS · CONFIRMED ONLY</p><h2>Alerts and refunds</h2></div></div><div id="planning-dispute-metrics" class="metric-grid"></div>
+        <p class="muted">Disputely not connected. Add actual billed alert expenses in Expenses until verified API/webhook records are available. Reign refunds and voids are separate payment activity; they are not evidence of a Disputely alert.</p>
+        <div class="table-wrap"><table><thead><tr><th>Date</th><th>Recorded expense</th><th>Amount</th></tr></thead><tbody id="planning-disputes"></tbody></table></div>
+        <p class="muted"><a href="https://www.disputely.com/integrations" target="_blank" rel="noopener noreferrer">Disputely integrations</a> · Request a merchant API/webhook event schema and charge-level billing export from support@disputely.com.</p>
       </article>
     </section>
     <section id="page-orders" class="page">
@@ -592,10 +623,11 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"></script>
-<script src="./app.js?v=38"></script>
+<script src="./app.js?v=39"></script>
 <script src="./expenses.js?v=41"></script>
 <script src="./economics.js?v=35"></script>
 <script src="./truth.js?v=47"></script>
 <script src="./payments.js?v=1"></script>
+<script src="./planning.js?v=1"></script>
 </body>
 </html>
