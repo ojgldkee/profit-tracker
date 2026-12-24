@@ -26,7 +26,22 @@ function cents(money: { amount?: number } | null | undefined) {
 
 async function reignGet(key: string, path: string) {
   const base = key.startsWith("reign_test_") ? "https://api.reign-sandbox.com" : "https://api.reign.com";
-  const res = await fetch(base + path, { headers: { Authorization: "Bearer " + key, Accept: "application/json" } });
+  let res: Response | undefined;
+  for (let attempt=0; attempt<4; attempt++) {
+    try {
+      res=await fetch(base+path,{headers:{Authorization:"Bearer "+key,Accept:"application/json"},signal:AbortSignal.timeout(15000)});
+      if (![408,429,500,502,503,504].includes(res.status)||attempt===3) break;
+      const retryAfter=res.headers.get("Retry-After");
+      const wait=retryAfter ? (/^\d+$/.test(retryAfter)?Number(retryAfter)*1000:Date.parse(retryAfter)-Date.now()) : 0;
+      if (wait>15000) throw new Error("Reign rate limit; scheduled synchronization will retry");
+      await res.body?.cancel();
+      await new Promise(resolve=>setTimeout(resolve,Math.max(0,wait||0,500*2**attempt)+Math.random()*200));
+    } catch (error) {
+      if(attempt===3 || String(error).includes("rate limit")) throw error;
+      await new Promise(resolve=>setTimeout(resolve,500*2**attempt+Math.random()*200));
+    }
+  }
+  if(!res) throw new Error("Reign connection unavailable");
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     const detail = body?.detail || body?.title || body?.code || "Reign request failed";
@@ -38,13 +53,17 @@ async function reignGet(key: string, path: string) {
 async function listPages(key: string, path: string, params: Record<string, string>, pageSize: string) {
   const rows: any[] = [];
   let token = "";
-  for (let i = 0; i < 25; i++) {
+  const tokens = new Set<string>();
+  for (;;) {
     const q = new URLSearchParams({ ...params, pageSize });
     if (token) q.set("pageToken", token);
     const page = await reignGet(key, path + "?" + q.toString());
-    rows.push(...(page.data || []));
+    if(!Array.isArray(page.data)) throw new Error("Unexpected Reign list response");
+    rows.push(...page.data);
     token = page.nextPageToken || "";
     if (!token) break;
+    if(tokens.has(token)) throw new Error("Reign pagination repeated a cursor; retry required");
+    tokens.add(token);
   }
   return rows;
 }
