@@ -17,8 +17,9 @@ const addLocalDays=(days,from=new Date())=>{const d=new Date(from);d.setDate(d.g
 const storeZone=()=>state.store?.timezone||"America/Los_Angeles";
 const storeToday=()=>new Intl.DateTimeFormat("en-CA",{timeZone:storeZone(),year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
 const shiftDate=(dateStr,days)=>{const [y,m,d]=dateStr.split("-").map(Number);return new Date(Date.UTC(y,m-1,d+days)).toISOString().slice(0,10)};
-const isoStart=days=>shiftDate(storeToday(),-(days-1));
+const isoStart=days=>days>=3000?"0001-01-01":shiftDate(storeToday(),-(days-1));
 const zonedMidnight=dateStr=>{
+  if(dateStr==="0001-01-01")return "0001-01-01T00:00:00Z";
   const tz=storeZone();
   const utc=new Date(dateStr+"T00:00:00Z");
   const fmt=new Intl.DateTimeFormat("en-US",{timeZone:tz,hourCycle:"h23",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"});
@@ -82,6 +83,7 @@ async function boot(){
   }
 }
 function showAuth(show){
+  if(show&&document.getElementById("pt-data-warning"))document.getElementById("pt-data-warning").hidden=true;
   $("auth-screen").classList.toggle("hidden",!show);
   $("app").classList.toggle("hidden",show);
   if(!show) paintProfile();
@@ -171,7 +173,7 @@ async function loadAll(preferredStoreId=null){
       toast("No records for the last 7 days. Showing the last 30 days of historical data.");
     }
     render();
-  }catch(err){toast(err.message,"bad")}
+  }catch(err){dataWarning("Data unavailable or outdated. Refresh before relying on totals.");toast(err.message,"bad")}
 }
 function renderStoreSwitcher(){
   const sel=$("store-select");if(!sel)return;
@@ -179,6 +181,43 @@ function renderStoreSwitcher(){
   if(!(state.stores||[]).length)sel.innerHTML='<option>No store</option>';
 }
 
+
+// Read-only retries; never replay writes or financial mutations.
+async function readWithRetry(query){
+  let result;
+  for(let attempt=0;attempt<4;attempt++){
+    try{result=await query()}catch(error){result={data:null,error}}
+    if(!result.error)return result;
+    const status=Number(result.status||result.error.status||0);
+    const retryable=[408,429,500,502,503,504].includes(status)||isNetworkFailure(result.error)||/fetch failed|timeout|connection reset/i.test(String(result.error.message||""));
+    if(!retryable||attempt===3)return result;
+    await delay(400*2**attempt+Math.random()*200);
+  }
+  return result;
+}
+async function readAllRows(query){
+  const rows=[];
+  for(let offset=0;;offset+=1000){
+    const page=await readWithRetry(()=>query.range(offset,offset+999));
+    if(page.error)return {data:null,error:page.error};
+    if(!Array.isArray(page.data))return {data:null,error:new Error("Unexpected data response")};
+    rows.push(...page.data);
+    if(page.data.length<1000)return {data:rows,error:null};
+  }
+}
+function dataWarning(message){
+  let el=document.getElementById("pt-data-warning");
+  if(!el){el=document.createElement("div");el.id="pt-data-warning";el.setAttribute("role","alert");el.style.cssText="position:sticky;top:0;z-index:1000;background:#8b2f19;color:white;padding:12px 18px;font-weight:600;text-align:center";document.body.prepend(el);}
+  el.textContent=message||"";el.hidden=!message;
+}
+function requireRead(result,source){
+  if(result.error){dataWarning("Data incomplete: "+source+" could not be loaded. Figures may be outdated. Refresh before making decisions.");throw new Error(source+" unavailable");}
+  return result;
+}
+function showSyncWarning(){
+  const stale=(state.integrations||[]).filter(x=>x.status==="connected"&&(!x.last_sync_at||Date.now()-Date.parse(x.last_sync_at)>45*60000||x.last_error));
+  dataWarning(stale.length?"Outdated data: "+stale.map(x=>x.provider+" (last successful sync "+(x.last_sync_at?new Date(x.last_sync_at).toLocaleString():"never")+")").join(", ")+". Profit may be incomplete until synchronization recovers.":"");
+}
 
 async function loadData(){
   const monthStart=storeToday().slice(0,8)+"01";
@@ -190,47 +229,41 @@ async function loadData(){
   setBusy(true);
   try{
   const [dailyAll,ads,orders,products,catalog,expenses,creatives,creativeDaily,customerDaily,customerSummary,subscriptions,subscriptionSummary,subscriptionStatuses,cohortMonthly,cohortWeekly,anomalyAlerts,attributionSummary,attributionDaily,freshness,assets]=await Promise.all([
-    sb.from("daily_profit").select("*").eq("store_id",storeId).gte("day",extendedStart).lte("day",storeToday()).order("day"),
-    sb.from("ad_daily").select("*").eq("store_id",storeId).gte("day",currentStart).order("spend",{ascending:false}),
-    sb.from("order_profitability").select("*").eq("store_id",storeId).gte("created_at",zonedMidnight(currentStart)).order("created_at",{ascending:false}).limit(500),
-    sb.from("product_profitability").select("*").eq("store_id",storeId).order("gross_contribution",{ascending:false}).limit(200),
-    sb.from("products").select("id,title,supplier_cost,website_price").eq("store_id",storeId),
-    sb.from("expenses").select("*").eq("store_id",storeId).gte("day",currentStart).order("day",{ascending:false}),
-    sb.from("creative_profitability").select("*").eq("store_id",storeId).order("profit",{ascending:false}).limit(300),
-    sb.from("creative_daily_profitability").select("*").eq("store_id",storeId).gte("day",currentStart).order("day"),
-    sb.from("customer_economics_daily").select("*").eq("store_id",storeId).gte("day",extendedStart).order("day"),
-    sb.from("customer_summary").select("*").eq("store_id",storeId).maybeSingle(),
-    sb.from("subscription_contract_economics").select("*").eq("store_id",storeId).order("ltv_contribution_profit",{ascending:false}).limit(300),
-    sb.from("subscription_summary").select("*").eq("store_id",storeId).maybeSingle(),
-    sb.from("subscription_contract_status").select("*").eq("store_id",storeId),
-    sb.from("subscription_cohorts_monthly").select("*").eq("store_id",storeId).order("cohort_month").order("period_index"),
-    sb.from("subscription_cohorts_weekly").select("*").eq("store_id",storeId).order("cohort_week").order("period_index"),
-    sb.from("profit_anomaly_alerts").select("*").eq("store_id",storeId).gte("day",extendedStart).order("day",{ascending:false}).limit(20),
-    sb.from("attribution_summary").select("*").eq("store_id",storeId),
-    sb.from("attribution_daily_summary").select("*").eq("store_id",storeId).gte("day",currentStart),
-    sb.from("data_freshness").select("*").eq("store_id",storeId).maybeSingle(),
-    sb.from("creatives").select("provider,account_id,ad_id,ad_name,campaign_name,adset_name,thumbnail_url,media_url,media_type,primary_text,headline,first_seen_at,metadata").eq("store_id",storeId)
+    readAllRows(sb.from("daily_profit").select("*").eq("store_id",storeId).gte("day",extendedStart).lte("day",storeToday()).order("day")),
+    readAllRows(sb.from("ad_daily").select("*").eq("store_id",storeId).gte("day",currentStart).order("spend",{ascending:false}).order("id")),
+    readAllRows(sb.from("order_profitability").select("*").eq("store_id",storeId).gte("created_at",zonedMidnight(currentStart)).order("created_at",{ascending:false}).order("id")),
+    readAllRows(sb.from("product_profitability").select("*").eq("store_id",storeId).order("gross_contribution",{ascending:false}).order("day").order("product_title")),
+    readAllRows(sb.from("products").select("id,title,supplier_cost,website_price").eq("store_id",storeId).order("id")),
+    readAllRows(sb.from("expenses").select("*").eq("store_id",storeId).gte("day",currentStart).order("day",{ascending:false}).order("id")),
+    readAllRows(sb.from("creative_profitability").select("*").eq("store_id",storeId).order("profit",{ascending:false}).order("provider").order("account_id").order("ad_id")),
+    readAllRows(sb.from("creative_daily_profitability").select("*").eq("store_id",storeId).gte("day",currentStart).order("day").order("provider").order("account_id").order("ad_id")),
+    readAllRows(sb.from("customer_economics_daily").select("*").eq("store_id",storeId).gte("day",extendedStart).order("day")),
+    readWithRetry(()=>sb.from("customer_summary").select("*").eq("store_id",storeId).maybeSingle()),
+    readAllRows(sb.from("subscription_contract_economics").select("*").eq("store_id",storeId).order("ltv_contribution_profit",{ascending:false}).order("subscription_contract_id")),
+    readWithRetry(()=>sb.from("subscription_summary").select("*").eq("store_id",storeId).maybeSingle()),
+    readAllRows(sb.from("subscription_contract_status").select("*").eq("store_id",storeId).order("id")),
+    readAllRows(sb.from("subscription_cohorts_monthly").select("*").eq("store_id",storeId).order("cohort_month").order("period_index")),
+    readAllRows(sb.from("subscription_cohorts_weekly").select("*").eq("store_id",storeId).order("cohort_week").order("period_index")),
+    readAllRows(sb.from("profit_anomaly_alerts").select("*").eq("store_id",storeId).gte("day",extendedStart).order("day",{ascending:false}).order("alert_type")),
+    readAllRows(sb.from("attribution_summary").select("*").eq("store_id",storeId).order("model")),
+    readAllRows(sb.from("attribution_daily_summary").select("*").eq("store_id",storeId).gte("day",currentStart).order("day").order("model")),
+    readWithRetry(()=>sb.from("data_freshness").select("*").eq("store_id",storeId).maybeSingle()),
+    readAllRows(sb.from("creatives").select("provider,account_id,ad_id,ad_name,campaign_name,adset_name,thumbnail_url,media_url,media_type,primary_text,headline,first_seen_at,metadata").eq("store_id",storeId).order("id"))
   ]);
-  const reignSubs=await sb.from("reign_subscriptions").select("reign_id,status,product_names,price_cents,currency,next_billing_at,billing_cycle,customer_id").eq("store_id",storeId);
-  const reignTx={data:[],error:null};
+  const reignSubs=await readAllRows(sb.from("reign_subscriptions").select("reign_id,status,product_names,price_cents,currency,next_billing_at,billing_cycle,customer_id").eq("store_id",storeId).order("reign_id"));
+  const reignTx=await readAllRows(sb.from("reign_transactions").select("reign_id,created_at,type,subscription_type,outcome,amount_cents,currency,billing_cycle,is_salvage,is_upsell,customer_id,processor,order_id").eq("store_id",storeId).order("created_at",{ascending:false}).order("reign_id",{ascending:false}));
+  const results={dailyAll,ads,orders,products,catalog,expenses,creatives,creativeDaily,customerDaily,customerSummary,subscriptions,subscriptionSummary,subscriptionStatuses,cohortMonthly,cohortWeekly,anomalyAlerts,attributionSummary,attributionDaily,freshness,assets,reignSubs,reignTx};
+  for(const [source,result] of Object.entries(results)) requireRead(result,source);
+  if(state.store?.id!==storeId)return;
   state.reignTxIncomplete=false;
-  for(let offset=0;offset<10000;offset+=1000){
-    const page=await sb.from("reign_transactions").select("reign_id,created_at,type,subscription_type,outcome,amount_cents,currency,billing_cycle,is_salvage,is_upsell,customer_id,processor,order_id").eq("store_id",storeId).order("created_at",{ascending:false}).order("reign_id",{ascending:false}).range(offset,offset+999);
-    if(page.error){reignTx.error=page.error;state.reignTxIncomplete=true;break}
-    reignTx.data.push(...(page.data||[]));
-    if((page.data||[]).length<1000)break;
-    if(offset===9000)state.reignTxIncomplete=true;
-  }
-  if(reignSubs.error)console.warn(reignSubs.error);
-  if(reignTx.error)console.warn(reignTx.error);
   state.reignSubs=reignSubs.data||[];
   state.reignTx=reignTx.data||[];
-  for(const x of [dailyAll,ads,orders,products,catalog,expenses,creatives,creativeDaily,customerDaily,customerSummary,subscriptions,subscriptionSummary,subscriptionStatuses,cohortMonthly,cohortWeekly,anomalyAlerts,attributionSummary,attributionDaily,freshness,assets])if(x.error)console.warn(x.error);
+  showSyncWarning();
   state.dailyAll=dailyAll.data||[];
   state.daily=state.dailyAll.filter(x=>x.day>=currentStart&&x.day<=storeToday());
-  const prevEnd=new Date(new Date(currentStart+"T00:00:00Z").getTime()-86400000).toISOString().slice(0,10);
-  const prevStart=new Date(new Date(currentStart+"T00:00:00Z").getTime()-state.range*86400000).toISOString().slice(0,10);
-  state.previousDaily=state.dailyAll.filter(x=>x.day>=prevStart&&x.day<=prevEnd);
+  const prevEnd=state.range>=3000?currentStart:new Date(new Date(currentStart+"T00:00:00Z").getTime()-86400000).toISOString().slice(0,10);
+  const prevStart=state.range>=3000?currentStart:new Date(new Date(currentStart+"T00:00:00Z").getTime()-state.range*86400000).toISOString().slice(0,10);
+  state.previousDaily=state.range>=3000?[]:state.dailyAll.filter(x=>x.day>=prevStart&&x.day<=prevEnd);
   // Only count the Meta account explicitly configured for the selected store.
   // Historic imports from other BM accounts stay in the database for audit, never in the active ledger.
   const allAds=ads.data||[];
@@ -333,7 +366,7 @@ function render(){
   document.body.classList.remove("is-loading");
   const s=summary(),currency=state.store?.currency||"USD";
   if($("range-note")){
-    const start=isoStart(Math.min(state.range,3650)), end=storeToday();
+    const start=state.range>=3000?(state.dailyAll[0]?.day||storeToday()):isoStart(state.range), end=storeToday();
     const fmt=d=>new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",timeZone:"UTC"}).format(new Date(d+"T12:00:00Z"));
     const name=state.range<=1?"Today":state.range===7?"Week":state.range===30?"30 days":state.range===90?"3 months":state.range===365?"Year":state.range>=3000?"All time":"Last "+state.range+" days";
     $("range-note").textContent=name+" · "+(start===end?fmt(end):fmt(start)+"–"+fmt(end))+" · "+zoneLabel();

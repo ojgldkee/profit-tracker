@@ -14,13 +14,9 @@
   const link=p=>norm(p.order_name)+"|"+norm(p.product_title);
   const prior=loadData;
   async function pages(table,columns,key,storeId){
-    const all=[];
-    for(let offset=0;offset<10000;offset+=1000){
-      const r=await sb.from(table).select(columns).eq("store_id",storeId).order(key,{ascending:true}).range(offset,offset+999);
-      if(r.error)return {rows:[],error:table+" unavailable"};
-      all.push(...(r.data||[]));if((r.data||[]).length<1000)return {rows:all,error:null};
-    }
-    return {rows:all,error:table+" reached 10,000-row limit"};
+    const r=await readAllRows(sb.from(table).select(columns).eq("store_id",storeId).order(key,{ascending:true}));
+    requireRead(r,table);
+    return {rows:r.data,error:null};
   }
   loadData=async function(){
     await prior();

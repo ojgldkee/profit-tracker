@@ -13,5 +13,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - run: for file in app.js expenses.js economics.js truth.js payments.js planning.js; do node --check "$file" || exit 1; done
+      - run: node --test tests/pagination.test.cjs
       - run: npm install --no-audit --no-fund
       - run: npm run build

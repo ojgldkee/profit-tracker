@@ -27,13 +27,15 @@
     if(!state.store?.id) return;
     const start=zonedMidnight(isoStart(state.range));
     const narrow="product_title,variant_title,sku,quantity,gross_sales,discounts,refunds,cogs,orders!inner(id,store_id,order_name,created_at,net_revenue,gross_sales,refunds,financial_status,payment_fees,fulfillment_cost,variable_costs,cogs,is_test)";
-    let res=await sb.from("order_items").select(narrow).eq("orders.store_id",state.store.id).gte("orders.created_at",start).limit(2000);
+    let res=await readAllRows(sb.from("order_items").select(narrow).eq("orders.store_id",state.store.id).gte("orders.created_at",start).order("id"));
     if(res.error){
       console.warn(res.error);
-      res=await sb.from("order_items").select("product_title,variant_title,quantity,gross_sales,discounts,refunds,orders!inner(id,store_id,order_name,created_at,net_revenue,refunds,financial_status,is_test)").eq("orders.store_id",state.store.id).gte("orders.created_at",start).limit(2000);
+      res=await readAllRows(sb.from("order_items").select("product_title,variant_title,quantity,gross_sales,discounts,refunds,orders!inner(id,store_id,order_name,created_at,net_revenue,refunds,financial_status,is_test)").eq("orders.store_id",state.store.id).gte("orders.created_at",start).order("id"));
     }
+    requireRead(res,"order line items");
     if(!res.error){state.lineItemsLoaded=true;state.lineItems=(res.data||[]).filter(li=>!truthy(li.orders?.is_test));}
-    const rules=await sb.from("cost_rules").select("id,kind,label,value,priority,active").eq("store_id",state.store.id).eq("active",true);
+    const rules=await readAllRows(sb.from("cost_rules").select("id,kind,label,value,priority,active").eq("store_id",state.store.id).eq("active",true).order("id"));
+    requireRead(rules,"cost rules");
     if(!rules.error && rules.data){
       state.costRules=rules.data;
       for(const rule of rules.data){
@@ -43,8 +45,9 @@
         state.qtyCosts[rule.label][qty]=n(rule.value);
       }
     }
-    const buys=await sb.from("supplier_purchases").select("product_title,units,amount,status,order_name,source").eq("store_id",state.store.id).limit(5000);
-    state.supplierPurchases=buys.error?[]:(buys.data||[]);
+    const buys=await readAllRows(sb.from("supplier_purchases").select("product_title,units,amount,status,order_name,source").eq("store_id",state.store.id).order("id"));
+    requireRead(buys,"supplier costs");
+    state.supplierPurchases=buys.data||[];
   }
 
   function linesForOrder(o){
@@ -533,13 +536,8 @@
     const connected=(state.integrations||[]).filter(x=>x.status==="connected" && ["meta","tiktok","google"].includes(x.provider));
     const providers=connected.length?connected.map(x=>x.provider):["meta"];
     const start=isoStart(state.range), end=storeToday();
-    const days=[];
-    for(let i=0;i<state.range;i++){
-      const [y,m,d]=start.split("-").map(Number);
-      const day=new Date(Date.UTC(y,m-1,d+i)).toISOString().slice(0,10);
-      if(day<=end) days.push(day);
-    }
     const orderDays=new Set((state.orders||[]).map(o=>new Intl.DateTimeFormat("en-CA",{timeZone:storeZone(),year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(o.created_at))));
+    const days=[...orderDays].filter(day=>day>=start&&day<=end).sort();
     for(const provider of providers){
       const rows=(state.ads||[]).filter(a=>(a.provider||"meta")===provider);
       const silent=days.filter(day=>orderDays.has(day) && !rows.some(a=>a.day===day && n(a.spend)>0));

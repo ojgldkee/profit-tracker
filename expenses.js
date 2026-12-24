@@ -4,8 +4,9 @@
   loadData = async function(){
     await originalLoad();
     if(!state.store?.id) return;
-    const res = await sb.from("expenses").select("*").eq("store_id", state.store.id).order("day",{ascending:false}).limit(1000);
-    if(!res.error && res.data) state.expenses = res.data;
+    const res = await readAllRows(sb.from("expenses").select("*").eq("store_id", state.store.id).order("day",{ascending:false}).order("id"));
+    requireRead(res,"expenses");
+    if(res.data) state.expenses = res.data;
   };
 
   function addMonthsISO(day, count){

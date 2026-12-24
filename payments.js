@@ -7,7 +7,7 @@
     state.paymentRules=[];
     state.paymentRulesError=false;
     if(!state.store?.id)return;
-    const r=await sb.from("cost_rules").select("label,value,metadata,active").eq("store_id",state.store.id);
+    const r=await readAllRows(sb.from("cost_rules").select("label,value,metadata,active").eq("store_id",state.store.id).order("id"));
     if(r.error){state.paymentRulesError=true;return}
     state.paymentRules=(r.data||[]).filter(x=>x.active&&x.metadata?.role==="processor_mid");
   };
@@ -54,7 +54,7 @@
       metric("Pending attempts",String(groups.reduce((s,g)=>s+g.pending,0)),"Not collected money")
     ].join("");
     const connected=(state.integrations||[]).find(x=>x.provider==="reign"&&x.status==="connected");
-    $("payment-note").textContent=(connected?"Reign connected":"Reign not connected")+" · "+start+" to "+end+". "+(state.reignTxIncomplete?"Ledger incomplete: retrieval failed or 10,000-row limit reached. ":"")+(state.paymentRulesError?"Fee policy unavailable. ":"")+"Estimates use configured rates on gross sales/captures before settlement adjustments. Unknown rates remain unknown. The reserve cap and actual release activity require processor statements."+(groups.some(g=>g.currency!==preferred)?" Summary cards show "+preferred+" only; other currencies remain separate below.":"");
+    $("payment-note").textContent=(connected?"Reign connected":"Reign not connected")+" · "+start+" to "+end+". "+(state.reignTxIncomplete?"Ledger incomplete: retrieval failed. ":"")+(state.paymentRulesError?"Fee policy unavailable. ":"")+"Estimates use configured rates on gross sales/captures before settlement adjustments. Unknown rates remain unknown. The reserve cap and actual release activity require processor statements."+(groups.some(g=>g.currency!==preferred)?" Summary cards show "+preferred+" only; other currencies remain separate below.":"");
     const cell=(v,c)=>v==null?"—":money(v,c);
     $("payment-processors").innerHTML=groups.length?groups.map(g=>{const e=estimate(g);return "<tr><td><b>"+esc(g.name)+"</b><small>"+esc(g.currency)+"</small></td><td>"+g.paid+"</td><td>"+cell(g.gross,g.currency)+"</td><td>"+cell(g.refund,g.currency)+"</td><td>"+cell(g.void,g.currency)+"</td><td>"+g.failed+"</td><td>"+cell(e.fee,g.currency)+"</td><td>"+cell(e.reserve,g.currency)+"</td><td>"+cell(e.proceeds,g.currency)+"</td></tr>"}).join(""):'<tr><td colspan="9" class="empty">No Reign transactions in this range.</td></tr>';
     const filter=$("payment-filter-processor"), old=filter.value;
