@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="./styles.css?v=27"/>
   <link rel="stylesheet" href="./type.css?v=50"/>
   <link rel="stylesheet" href="./ads.css?v=1"/>
+  <link rel="stylesheet" href="./media.css?v=1"/>
 </head>
 <body>
 <div id="toast"></div>
@@ -167,9 +168,9 @@
       </article>
 
       <article class="card">
-        <div class="card-head"><div><p class="kicker">CREATIVE PROFIT</p><h2>Ads ranked by financial impact</h2></div></div>
+        <div class="card-head"><div><p class="kicker">META WEBSITE ATTRIBUTION</p><h2>Top ads by spend</h2></div></div>
         <div id="top-ads-list" class="top-ads-list"></div>
-        <div class="table-wrap top-ads-table"><table><thead><tr><th>Creative</th><th>Platform</th><th>Spend</th><th>Reported revenue</th><th>ROAS</th><th>Purchases</th><th>Signal</th></tr></thead><tbody id="top-ads-body"></tbody></table></div>
+        <div class="table-wrap top-ads-table"><table><thead><tr><th>Creative</th><th>Platform</th><th>Spend</th><th>Reported revenue</th><th>ROAS</th><th>Purchases</th><th>CPA</th></tr></thead><tbody id="top-ads-body"></tbody></table></div>
       </article>
     </section>
 
@@ -222,18 +223,11 @@
     </section>
 
     <section id="page-creatives" class="page">
-      <p class="muted" id="creative-account-notice">Showing the advertising account selected on the Ads page.</p>
-      <div class="metric-grid" id="creative-metrics"></div>
-      <article class="card">
-        <div class="card-head"><div><p class="kicker">TRUE CREATIVE ECONOMICS</p><h2>Creative dashboard</h2></div><small class="muted">Shopify-attributed orders + real product economics, not just platform ROAS.</small></div>
-        <div id="creative-grid" class="creative-grid"></div>
-      </article>
-      <article class="card">
-        <div class="card-head"><div><p class="kicker">ATTRIBUTION COVERAGE</p><h2>How much of revenue is explainable?</h2></div></div>
-        <div id="attribution-coverage" class="coverage-grid"></div>
-      </article>
+      <div class="mc-head"><div><h2>Meta website attribution</h2><small id="creative-account-notice"></small></div>
+      <input type="search" id="gallery-search" aria-label="Search creatives" placeholder="Search ads, ad sets, campaigns or IDs"></div>
+      <div id="creative-metrics"></div>
+      <div id="creative-grid"></div>
     </section>
-
     <section id="page-customers" class="page">
       <div class="metric-grid" id="customer-metrics"></div>
       <div class="grid2">
@@ -625,10 +619,10 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"></script>
-<script src="./app.js?v=42"></script>
+<script src="./app.js?v=43"></script>
 <script src="./expenses.js?v=42"></script>
 <script src="./economics.js?v=35"></script>
-<script src="./truth.js?v=48"></script>
+<script src="./truth.js?v=49"></script>
 <script src="./payments.js?v=2"></script>
 <script src="./planning.js?v=2"></script>
 </body>

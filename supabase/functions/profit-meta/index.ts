@@ -100,7 +100,10 @@ async function syncOne(admin: any, store: any, cred: any) {
   const until = new Date().toISOString().slice(0, 10);
   let next = `https://graph.facebook.com/${version}/${account}/insights?level=ad&time_increment=1&limit=500&time_range=${encodeURIComponent(JSON.stringify({ since, until }))}&fields=date_start,campaign_id,campaign_name,adset_id,adset_name,ad_id,ad_name,spend,impressions,clicks,actions,action_values,purchase_roas`;
   let all: any[] = [];
-  for (let page = 0; page < 10 && next; page++) {
+  const visitedInsights = new Set<string>();
+  while (next) {
+    if (visitedInsights.has(next)) throw new Error("Repeated insights page");
+    visitedInsights.add(next);
     const response = await fetch(next, { headers: { Authorization: "Bearer " + cred.access_token } });
     const payload = await response.json();
     if (!response.ok || payload.error) throw new Error(payload.error?.message || "Meta insights failed");
@@ -110,9 +113,7 @@ async function syncOne(admin: any, store: any, cred: any) {
     next = candidate;
   }
   const purchaseMetric = (items: any[]) =>
-    ["purchase", "omni_purchase", "offsite_conversion.fb_pixel_purchase", "onsite_web_purchase"]
-      .map((type) => (items || []).find((x: any) => x.action_type === type))
-      .find(Boolean);
+    (items || []).find((x:any) => x.action_type === "offsite_conversion.fb_pixel_purchase");
   const rows = all.map((x: any) => {
     const spend = num(x.spend);
     const purchases = num(purchaseMetric(x.actions)?.value);
@@ -122,7 +123,7 @@ async function syncOne(admin: any, store: any, cred: any) {
       day: x.date_start, campaign_id: x.campaign_id || "", campaign_name: x.campaign_name || "",
       adset_id: x.adset_id || "", adset_name: x.adset_name || "", ad_id: x.ad_id || "", ad_name: x.ad_name || "",
       spend, impressions: Math.trunc(num(x.impressions)), clicks: Math.trunc(num(x.clicks)), purchases, purchase_value: pv,
-      platform_roas: num(x.purchase_roas?.[0]?.value) || (spend ? pv / spend : 0), currency: store.currency || "USD",
+      platform_roas: spend ? pv / spend : 0, currency: store.currency || "USD",
       source: "api", raw: x, updated_at: new Date().toISOString()
     };
   });
@@ -180,6 +181,78 @@ Deno.serve(async (req) => {
     const { data: owned } = await admin.from("stores").select("*").eq("owner_user_id", user.id);
     store = (owned || []).find((s: any) => s.id === String(body.store_id || "")) || null;
     if (!store) return json({ error: "Store not found" }, 404);
+  }
+
+  if (action === "creativeMedia") {
+    const account = normalizeAccount(String(body.account_id || ""));
+    const ids = Array.isArray(body.ad_ids) ? [...new Set<string>(body.ad_ids.map(String))] : [];
+    if (!/^act_\d+$/.test(account) || !ids.length || ids.length > 25 ||
+        ids.some(id => !/^\d{5,25}$/.test(id)) || (body.full && ids.length !== 1))
+      return json({error:"Invalid creative request"},400);
+    const {data: cred,error} = await admin.from("integration_credentials")
+      .select("access_token,metadata").eq("store_id",store.id).eq("provider","meta")
+      .eq("external_account_id",account).eq("status","connected").maybeSingle();
+    if (error || !cred?.access_token) return json({error:"Reconnect this Meta account"},403);
+    const version = String(cred.metadata?.api_version || "v23.0");
+    if (!/^v\d+\.\d+$/.test(version)) return json({error:"Invalid Meta version"},400);
+    const graph = async (path:string, params:Record<string,string>) => {
+      const url = new URL("https://graph.facebook.com/"+version+"/"+path);
+      url.search = new URLSearchParams(params).toString();
+      const response = await fetch(url,{headers:{Authorization:"Bearer "+cred.access_token},
+        signal:AbortSignal.timeout(12000), redirect:"error"});
+      const data = await response.json();
+      if (!response.ok || data.error) throw new Error("Meta unavailable");
+      return data;
+    };
+    function safeUrl(value:unknown, frame=false) {
+      try {
+        const u = new URL(String(value));
+        if (u.protocol!=="https:" || u.username || u.password || u.searchParams.has("access_token") ||
+            u.href.includes(cred.access_token)) return "";
+        if (frame) return /(^|\.)facebook\.com$/.test(u.hostname) ? u.href : "";
+        return /(^|\.)(fbcdn\.net|cdninstagram\.com|fbsbx\.com|facebook\.com)$/.test(u.hostname)?u.href:"";
+      } catch {return ""}
+    }
+    try {
+      const params = {ids:ids.join(","),fields:"id,account_id,creative{id,title,body,thumbnail_url,image_url,image_hash,video_id,object_story_spec,asset_feed_spec}"};
+      const ads = await graph("",params).catch(()=>graph("",{...params,fields:"id,account_id,creative{id,title,body,thumbnail_url,image_url,video_id,object_story_spec}"}))
+        .catch(async()=>{
+          const result=await graph(account+"/ads",{fields:params.fields,limit:String(ids.length),
+            filtering:JSON.stringify([{field:"ad.id",operator:"IN",value:ids}])});
+          return Object.fromEntries((result.data||[]).map((ad:any)=>[ad.id,ad]));
+        });
+      const items:any[]=[];
+      for (const id of ids) {
+        const ad=ads[id];
+        if (!ad || String(ad.id)!==id || normalizeAccount(ad.account_id)!==account) continue;
+        const c=ad.creative||{}, spec=c.object_story_spec||{}, feed=c.asset_feed_spec||{};
+        const link=spec.link_data||{}, video=spec.video_data||{};
+        const videoId=String(c.video_id||video.video_id||feed.videos?.[0]?.video_id||"");
+        const hash=String(c.image_hash||link.image_hash||feed.images?.[0]?.hash||"");
+        const item={id,thumbnail:safeUrl(c.thumbnail_url)||safeUrl(video.image_url)||safeUrl(c.image_url),
+          image:safeUrl(c.image_url)||safeUrl(link.picture)||safeUrl(video.image_url),
+          kind:videoId||spec.video_data?"video":"image",source:"",frame:"",
+          headline:String(c.title||link.name||video.title||feed.titles?.[0]?.text||""),
+          copy:String(c.body||link.message||video.message||feed.bodies?.[0]?.text||"")};
+        if (body.full) {
+          if (/^\d+$/.test(videoId)) {
+            const v=await graph(videoId,{fields:"source,picture"}).catch(()=>null);
+            item.source=safeUrl(v?.source);
+            item.thumbnail=item.thumbnail||safeUrl(v?.picture);
+          } else if (hash && hash.length<150) {
+            const images=await graph(account+"/adimages",{hashes:JSON.stringify([hash]),fields:"url,hash"}).catch(()=>null);
+            item.image=safeUrl(images?.data?.find((x:any)=>x.hash===hash)?.url)||item.image;
+          }
+          if ((!item.source && item.kind==="video") || !item.image || feed.videos?.length || feed.images?.length || link.child_attachments?.length || body.preview) {
+            const p=await graph(id+"/previews",{ad_format:"MOBILE_FEED_STANDARD"}).catch(()=>null);
+            const src=String(p?.data?.[0]?.body||"").match(/<iframe[^>]*?\ssrc=["']([^"']+)["']/i)?.[1];
+            item.frame=safeUrl(src?.replaceAll("&amp;","&"),true);
+          }
+        }
+        items.push(item);
+      }
+      return json({items});
+    } catch {return json({error:"Creative preview unavailable"},502)}
   }
 
   if (action === "campaignStatus") {

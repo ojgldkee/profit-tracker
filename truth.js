@@ -277,22 +277,6 @@
     return denom?b.vip.expected/denom:0;
   }
 
-  const baseCreative=creativeRangeAgg;
-  creativeRangeAgg=function(){
-    const extra=expectedVipPerAdOrder();
-    return baseCreative().map(x=>{
-      const be=n(x.break_even_cpa)+extra;
-      const row={...x,break_even_cpa:be,vip_per_order:extra};
-      if(!shopifyLedgerReady()) return row;
-      if(row.orders>=5&&be>0&&row.cpa<=be*0.8&&n(row.profit)>0&&n(row.attribution_confidence)>=0.6) row.recommendation="scale";
-      else if(row.orders>=3&&be>0&&row.cpa<=be*1.05&&n(row.profit)>=0) row.recommendation="hold";
-      else if(row.orders===0&&be>0&&row.spend>=be*2) row.recommendation="kill";
-      else if(row.orders>=3&&be>0&&row.cpa>be*1.25&&row.spend>=be*2) row.recommendation="kill";
-      else row.recommendation="watch";
-      if(extra>0) row.decision_reason=(row.decision_reason||"")+" Break-even CPA includes "+money(extra)+" expected VIP.";
-      return row;
-    });
-  };
 
   renderProfit=function(s,c){
     const ready=shopifyLedgerReady();
