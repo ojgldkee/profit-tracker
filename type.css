@@ -373,3 +373,9 @@ em.up{color:#79dcb0}em.down{color:#ff9aa2}
 @media(max-width:800px){
   .unit-costs{grid-template-columns:1fr}
 }
+
+.simple-project{margin:0;padding:16px 18px;border-radius:18px;background:#121820;border:1px solid #2a3544}
+.simple-project span{display:block;color:#9aa6b4;font-size:16px!important;font-weight:650}
+.simple-project b{display:block;margin:6px 0;font-size:32px!important;letter-spacing:-.03em}
+.simple-project small{display:block;color:#b7c3d1;font-size:15px!important;line-height:1.45}
+#projected-spend small{display:block;color:#9aa6b4;margin-top:4px}

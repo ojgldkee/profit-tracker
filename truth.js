@@ -824,7 +824,8 @@
         +'<article><span>Refunds</span><b>'+money(refunds,c)+'</b><small>'+(refunds>0.004?"Already taken out of revenue":"No refunds in this range")+'</small></article>'
         +'</div>'
         +'<p class="simple-month">'+esc(monthName)+' so far <b>'+money(month.collected,c)+'</b> · '+Math.round(n(month.orders))+' orders'
-        +(rate?' · after tax <b>'+money(afterTax,c)+'</b>':'')+'</p>';
+        +(rate?' · after tax <b>'+money(afterTax,c)+'</b>':'')+'</p>'
+        +projectedSpendHtml(c);
     }
     const chartCard=document.querySelector("#page-overview .chart-card");
     if(chartCard){
@@ -986,6 +987,40 @@
     });
   }
 
+  function dollars(v,c){
+    return money(Math.round(n(v)),c).replace(/\.00$/,"");
+  }
+  function metaProjection(){
+    if(typeof PreselaVip==="undefined" || !PreselaVip.projectMetaSpend || !state.vipReady) return null;
+    return PreselaVip.projectMetaSpend(state.vipAds||[]);
+  }
+  function projectedSpendHtml(c){
+    const projection=metaProjection();
+    if(!projection || !projection.count) return "";
+    return '<p class="simple-project"><span>Projected Meta today</span><b>'+dollars(projection.low,c)+"–"+dollars(projection.high,c)+'</b><small>'
+      +projection.count+" campaign"+(projection.count===1?"":"s")+" still on · about "+dollars(projection.budget,c)+" if they hit the budgets. On a $50 budget Meta says about $47.50 to $87.50.</small></p>";
+  }
+  function paintProjectedSpend(){
+    const box=$("projected-spend");
+    if(!box) return;
+    const c=state.store?.currency||"USD";
+    const projection=metaProjection();
+    if(!state.vipReady){
+      box.innerHTML='<p class="muted">Loading the campaigns that are still on.</p>';
+      return;
+    }
+    if(!projection || !projection.count){
+      box.innerHTML='<p class="muted">No Meta campaign spent on the latest day, so there is nothing to project.</p>';
+      return;
+    }
+    box.innerHTML='<div class="table-wrap"><table><thead><tr><th>Campaign still on</th><th>Daily budget</th><th>Meta low</th><th>Meta high</th></tr></thead><tbody>'
+      +projection.campaigns.map(row=>{
+        const how=row.source==="name"?"in the name":"guessed from the last week";
+        return '<tr><td><b>'+esc(row.name)+'</b></td><td>'+money(row.budget,c)+'<small>'+how+'</small></td><td>'+money(row.low,c)+'</td><td>'+money(row.high,c)+'</td></tr>';
+      }).join("")
+      +'</tbody></table></div><p class="muted">Together that is '+dollars(projection.low,c)+"–"+dollars(projection.high,c)+' today, about '+dollars(projection.budget,c)+' on an average day. Last spend day '+esc(projection.asOf)+'.</p>';
+  }
+
   function paintOffCampaigns(){
     const box=$("off-campaigns");
     if(!box) return;
@@ -1017,5 +1052,6 @@
     prevRender();
     paintChrome();
     paintOffCampaigns();
+    paintProjectedSpend();
   };
 })();

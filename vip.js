@@ -180,5 +180,58 @@
     const profit=money.revenue-money.cogs-money.fees+vip.vipCash-spend;
     return {spend:round2(spend), revenue:money.revenue, cogs:money.cogs, fees:money.fees, vip, roas, profit:round2(profit)};
   }
-  return {VIP_CENTS, VIP_CASH, matchCampaignProduct, stillInTrial, paidCustomerSet, subsForProduct, productVip, buyerCount, lineEconomics, campaignRows, offProfitable, productRoas};
+  const META_LOW=47.5/50;
+  const META_HIGH=87.5/50;
+  function namedDailyBudget(name){
+    const m=String(name||"").match(/\$\s*(\d+(?:\.\d{1,2})?)\s*(?:\/|\s*per\s*)\s*day/i);
+    if(!m) return null;
+    const value=Number(m[1]);
+    return value>0?value:null;
+  }
+  function median(values){
+    const list=values.filter(v=>v>0.5).slice().sort((a,b)=>a-b);
+    if(!list.length) return null;
+    const mid=Math.floor(list.length/2);
+    return list.length%2?list[mid]:(list[mid-1]+list[mid])/2;
+  }
+  function projectMetaSpend(ads){
+    const accountLast={};
+    const groups=new Map();
+    for(const row of ads||[]){
+      if((row.provider||"meta")!=="meta") continue;
+      const account=String(row.account_id||"");
+      if(EXCLUDED_ACCOUNTS.has(account) || account.indexOf("shopify:")===0) continue;
+      const name=row.campaign_name||"";
+      if(/account total/i.test(name)) continue;
+      const day=String(row.day||"").slice(0,10);
+      const spend=n(row.spend);
+      if(day && (!accountLast[account] || day>accountLast[account])) accountLast[account]=day;
+      const key=account+"|"+name;
+      const cur=groups.get(key)||{account, name, days:new Map(), last:""};
+      if(day){
+        cur.days.set(day,(cur.days.get(day)||0)+spend);
+        if(day>cur.last) cur.last=day;
+      }
+      groups.set(key, cur);
+    }
+    const campaigns=[];
+    for(const cur of groups.values()){
+      const accountDay=accountLast[cur.account]||cur.last;
+      if(!cur.last || cur.last<accountDay) continue;
+      const named=namedDailyBudget(cur.name);
+      const recent=[...cur.days.entries()].filter((pair)=>pair[1]>0.5).sort((a,b)=>a[0]<b[0]?1:-1).slice(0,7).map((pair)=>pair[1]);
+      const guessed=median(recent);
+      const budget=named!=null?named:guessed;
+      if(!(budget>0)) continue;
+      campaigns.push({
+        name:cur.name, budget:round2(budget), source:named!=null?"name":"recent",
+        low:round2(budget*META_LOW), high:round2(budget*META_HIGH), last:cur.last
+      });
+    }
+    campaigns.sort((a,b)=>b.budget-a.budget);
+    const budget=campaigns.reduce((sum,row)=>sum+row.budget,0);
+    const asOf=Object.keys(accountLast).map(account=>accountLast[account]).sort().pop()||"";
+    return {campaigns, count:campaigns.length, budget:round2(budget), low:round2(budget*META_LOW), high:round2(budget*META_HIGH), asOf};
+  }
+  return {VIP_CENTS, VIP_CASH, META_LOW, META_HIGH, matchCampaignProduct, stillInTrial, paidCustomerSet, subsForProduct, productVip, buyerCount, lineEconomics, campaignRows, offProfitable, productRoas, namedDailyBudget, projectMetaSpend};
 });

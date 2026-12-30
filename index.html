@@ -7,7 +7,7 @@
   <title>Profit Tracker</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css"/>
   <link rel="stylesheet" href="./styles.css?v=26"/>
-  <link rel="stylesheet" href="./type.css?v=51"/>
+  <link rel="stylesheet" href="./type.css?v=52"/>
 </head>
 <body>
 <div id="toast"></div>
@@ -210,6 +210,10 @@
         <p id="ad-result-count" class="ad-result-count"></p>
       </div>
       <div class="metric-grid" id="ads-metrics"></div>
+      <article class="card" id="projected-spend-card">
+        <div class="card-head"><div><p class="kicker">TODAY</p><h2>Projected Meta spend</h2></div><small class="muted">Campaigns still on. A $50 daily budget is about $47.50 to $87.50.</small></div>
+        <div id="projected-spend"></div>
+      </article>
       <article class="card" id="off-campaign-card">
         <div class="card-head"><div><p class="kicker">TURNED OFF</p><h2>Profitable once VIP is counted</h2></div><small class="muted">Shopify sales of that product plus the $39.99 already collected, split by spend. Not the ad platform ROAS.</small></div>
         <div id="off-campaigns"></div>
@@ -580,7 +584,7 @@
 <script src="./app.js?v=36"></script>
 <script src="./expenses.js?v=40"></script>
 <script src="./economics.js?v=35"></script>
-<script src="./vip.js?v=1"></script>
-<script src="./truth.js?v=46"></script>
+<script src="./vip.js?v=2"></script>
+<script src="./truth.js?v=47"></script>
 </body>
 </html>
