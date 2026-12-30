@@ -48,6 +48,46 @@
     const buys=await readAllRows(sb.from("supplier_purchases").select("product_title,units,amount,status,order_name,source").eq("store_id",state.store.id).order("id"));
     requireRead(buys,"supplier costs");
     state.supplierPurchases=buys.data||[];
+    await loadVipLedger();
+  }
+
+  async function loadVipLedger(){
+    state.vipReady=false;
+    state.vipError=null;
+    state.vipItems=[];
+    state.vipAds=[];
+    state.vipSubs=[];
+    state.vipTx=[];
+    state.vipNow=new Date();
+    if(!state.store?.id){ state.vipReady=true; return; }
+    const id=state.store.id;
+    const [items, ads, subs, tx]=await Promise.all([
+      sb.from("order_items").select("product_title,gross_sales,discounts,refunds,cogs,orders!inner(order_name,customer_id,net_revenue,payment_fees,shopify_order_id,store_id)").eq("orders.store_id", id).limit(5000),
+      sb.from("ad_daily").select("provider,account_id,campaign_name,day,spend,raw").eq("store_id", id).limit(5000),
+      sb.from("reign_subscriptions").select("customer_id,status,product_names,billing_cycle,next_billing_at").eq("store_id", id).limit(2000),
+      sb.from("reign_transactions").select("customer_id,amount_cents,outcome").eq("store_id", id).eq("amount_cents", 3999).limit(2000)
+    ]);
+    const err=items.error||ads.error||subs.error||tx.error;
+    if(err){ console.warn(err); state.vipError=err.message||"Could not load trials"; }
+    const raw=items.error?[]:(items.data||[]);
+    const gidNames=new Set();
+    for(const li of raw){
+      const ord=li.orders||{};
+      if(String(ord.shopify_order_id||"").indexOf("gid://")===0 && ord.order_name) gidNames.add(String(ord.order_name));
+    }
+    state.vipItems=raw.filter(li=>{
+      const ord=li.orders||{};
+      const gid=String(ord.shopify_order_id||"").indexOf("gid://")===0;
+      if(!gid && ord.order_name && gidNames.has(String(ord.order_name))) return false;
+      return true;
+    }).map(li=>{
+      const ord=li.orders||{};
+      return {product_title:li.product_title, customer_id:ord.customer_id||"", gross_sales:li.gross_sales, discounts:li.discounts, refunds:li.refunds, cogs:li.cogs, order_net:ord.net_revenue, payment_fees:ord.payment_fees};
+    });
+    state.vipAds=ads.error?[]:(ads.data||[]);
+    state.vipSubs=subs.error?[]:(subs.data||[]);
+    state.vipTx=tx.error?[]:(tx.data||[]);
+    state.vipReady=true;
   }
 
   function linesForOrder(o){
@@ -398,6 +438,61 @@
     return '<span class="product-ph">'+letter+(src?'<img src="'+esc(src)+'" alt="" loading="lazy">':"")+'</span>';
   }
 
+  function skipTrialTitle(title){
+    return /free|gift|shipping protection|pixel test|processor test|vip_/i.test(String(title||""));
+  }
+  function packField(tiers, qty){
+    const v=tiers[qty];
+    if(v==null || v==="") return "";
+    return n(v).toFixed(2);
+  }
+  function allTimeVip(title){
+    if(skipTrialTitle(title) || typeof PreselaVip==="undefined" || !state.vipReady || state.vipError) return null;
+    const items=state.vipItems||[];
+    const buyers=PreselaVip.buyerCount(items, title);
+    const row=PreselaVip.productRoas(title, state.vipAds||[], items, state.vipSubs||[], state.vipTx||[], state.vipNow||new Date());
+    return {buyers, row};
+  }
+  function rememberQty(title, qty, cost){
+    const map=readLocalQty();
+    map[title]=map[title]||{};
+    if(cost==null) delete map[title][qty];
+    else map[title][qty]=cost;
+    writeLocalQty(map);
+    state.qtyCosts=state.qtyCosts||{};
+    const cur=Object.assign({}, state.qtyCosts[title]||{});
+    if(cost==null) delete cur[qty];
+    else cur[qty]=cost;
+    state.qtyCosts[title]=cur;
+  }
+  async function persistQty(title, qty, cost){
+    if(!state.store?.id) return false;
+    const existing=(state.costRules||[]).find(r=>r.kind==="qty_cost" && r.label===title && Number(r.priority)===qty);
+    if(cost==null){
+      if(!existing) return true;
+      const write=await sb.from("cost_rules").update({active:false}).eq("id", existing.id);
+      if(write.error){ console.warn(write.error); return false; }
+      existing.active=false;
+      return true;
+    }
+    let write;
+    if(existing){
+      write=await sb.from("cost_rules").update({value:cost, active:true}).eq("id", existing.id);
+      if(!write.error){ existing.value=cost; existing.active=true; }
+    }else{
+      write=await sb.from("cost_rules").insert({store_id:state.store.id, kind:"qty_cost", label:title, value:cost, priority:qty, active:true}).select("id,kind,label,value,priority,active");
+      if(!write.error && write.data && write.data[0]) state.costRules.push(write.data[0]);
+    }
+    if(write.error){ console.warn(write.error); return false; }
+    if(qty===1){
+      const upd=await sb.from("products").update({supplier_cost:cost, updated_at:new Date().toISOString()}).eq("store_id", state.store.id).eq("title", title);
+      if(!upd.error){
+        for(const row of state.catalog||[]) if(row.title===title) row.supplier_cost=cost;
+      }
+    }
+    return true;
+  }
+
   renderProducts=function(c){
     ensureProductImages();
     $("product-truth")?.remove();
@@ -417,6 +512,14 @@
         metric("Profit after supplier",money(profitTotal,c),"Order revenue minus supplier cost")
       ].join("");
     }
+    let vipNote=$("product-vip-note");
+    if(!vipNote && $("product-summary")){
+      vipNote=document.createElement("p");
+      vipNote.id="product-vip-note";
+      vipNote.className="vip-note";
+      $("product-summary").insertAdjacentElement("afterend", vipNote);
+    }
+    if(vipNote) vipNote.textContent="Buyers, finished trials, paid $39.99, and ROAS with VIP use every order, not the dates selected above.";
     const vip=vipPicture();
     const adOrders=Math.max(1,(state.orders||[]).filter(o=>!isVipOrder(o)&&!isRenewal(o)).length);
     const q=productQuery.trim().toLowerCase();
@@ -430,9 +533,11 @@
         const unit=supplierUnit(p.title);
         const cost=p.cost!=null?p.cost:(unit==null?null:unit*p.units);
         const profit=cost==null?null:p.revenue-cost;
+        const info=allTimeVip(p.title);
+        const vipSmall=info?'<small>'+esc(info.buyers+" buyers · "+info.row.vip.finished+" finished the 10-day trial · "+info.row.vip.paid+" paid $39.99 · "+(info.row.spend?info.row.roas.toFixed(2)+"× with VIP":"no matched ad spend"))+'</small>':"";
         return '<button type="button" class="product-row'+(p.title===productOpen?" active":"")+'" data-title="'+esc(p.title)+'">'
           +thumb(p.title)
-          +'<span class="product-row-copy"><b>'+esc(p.title)+'</b><small>'+p.orders+' orders · '+p.units+' units'+(unit==null?" · no supplier price":"")+'</small></span>'
+          +'<span class="product-row-copy"><b>'+esc(p.title)+'</b><small>'+p.orders+' orders · '+p.units+' units'+(unit==null?" · no supplier price":"")+'</small>'+vipSmall+'</span>'
           +'<strong class="'+(profit!=null&&profit<0?"negative":"")+'">'+(profit==null?"Not set":money(profit,c))+'</strong></button>';
       }).join(""):'<div class="empty">'+(q?"No products match that search.":(productFilter==="sold"?"Nothing sold in this range. Switch to All to set prices ahead of time.":"No products yet."))+'</div>';
       grid.querySelectorAll(".product-row").forEach(btn=>{
@@ -455,21 +560,32 @@
     const profit=cost==null?null:p.revenue-cost;
     const id=rowsCat[0]?.id||"";
     const tiers=(state.qtyCosts||{})[p.title]||{};
-    const tierRows=Object.keys(tiers).sort((a,b)=>Number(a)-Number(b)).map(q=>'<div class="qty-line"><span>'+esc(q)+'-pack</span><b>'+money(tiers[q],c)+'</b><button type="button" class="secondary qty-remove" data-qty="'+esc(q)+'">Remove</button></div>').join("");
+    const tierRows=Object.keys(tiers).map(Number).filter(q=>q>3 && tiers[q]!=null).sort((a,b)=>a-b).map(q=>'<div class="qty-line"><span>'+q+'-pack</span><b>'+money(tiers[q],c)+'</b><button type="button" class="secondary qty-remove" data-qty="'+q+'">Remove</button></div>').join("");
+    const unitFields=[1,2,3].map(q=>'<label>'+q+" "+(q===1?"unit":"units")+'<input class="unit-cost" data-qty="'+q+'" inputmode="decimal" autocomplete="off" placeholder="Not set" value="'+esc(packField(tiers,q))+'"></label>').join("");
     const ad=spendForTitle(p.title);
     const beforeAds=p.allocatedRevenue!=null&&p.allocatedFees!=null&&cost!=null&&!p.costPartial?p.allocatedRevenue-cost-p.allocatedFees-n(p.allocatedOrderCosts):null;
     const afterAds=beforeAds!=null&&ad.matched?beforeAds-ad.spend:null;
     const spent=supplierSpend(p.title);
     const vipShare=vip.expected*(p.orders?p.orders/adOrders:0);
+    const info=allTimeVip(p.title);
+    let trialHtml="";
+    if(!skipTrialTitle(p.title)){
+      if(!state.vipReady) trialHtml='<p class="vip-note">Trial and VIP numbers are still loading.</p>';
+      else if(state.vipError) trialHtml='<p class="vip-note">Trial numbers did not load. Refresh and try again.</p>';
+      else trialHtml='<p class="vip-note">All orders, not just the dates selected above. Finished means the Reign 10-day trial is over. Paid means that subscription collected $39.99. ROAS adds that cash to Shopify sales for this product and divides by its ads. It is not the ad platform ROAS, and the separate Shopify VIP charge is not added again.</p>'
+        +'<div class="mini-grid"><div class="mini-stat"><span>Buyers</span><b>'+info.buyers+'</b></div><div class="mini-stat"><span>Finished 10-day trial</span><b>'+info.row.vip.finished+'</b></div><div class="mini-stat"><span>Paid $39.99</span><b>'+info.row.vip.paid+'</b></div><div class="mini-stat"><span>ROAS with VIP</span><b>'+(info.row.spend?info.row.roas.toFixed(2)+"×":"—")+'</b></div></div>';
+    }
     detail.innerHTML='<article class="product-card" data-title="'+esc(p.title)+'" data-product="'+esc(id)+'" data-revenue="'+p.revenue+'" data-units="'+p.units+'">'
       +'<div class="product-detail-head">'+thumb(p.title)+'<div><p class="kicker">PRODUCT</p><h2>'+esc(p.title)+'</h2></div></div>'
+      +trialHtml
       +'<div class="mini-grid"><div class="mini-stat"><span>Revenue</span><b>'+money(p.revenue,c)+'</b></div><div class="mini-stat"><span>Orders</span><b>'+p.orders+'</b></div><div class="mini-stat"><span>Units</span><b>'+p.units+'</b></div><div class="mini-stat"><span>Website price</span><b>'+(site==null?"Not set":money(site,c))+'</b></div></div>'
       +'<div class="supplier-box"><div class="supplier-top"><span>Supplier price for 1</span><b class="supplier-readout">'+(unit==null?"Not set":money(unit,c))+'</b></div>'
       +'<input class="supplier-input" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="0.00" value="'+(unit==null?"":unit.toFixed(2))+'" '+(id?"":"disabled")+' aria-label="Supplier price for one">'
       +'<button class="primary supplier-save" type="button" '+(id?"":"disabled")+'>Save price</button></div>'
       +'<div class="mini-grid"><div class="mini-stat"><span>Spent so far</span><b>'+money(spent.paid,c)+'</b></div><div class="mini-stat"><span>Buys</span><b>'+spent.paidN+'</b></div><div class="mini-stat"><span>Units bought</span><b>'+spent.paidUnits+'</b></div><div class="mini-stat"><span>Still to buy</span><b>'+(spent.estimateN?money(spent.estimate,c):"—")+'</b></div></div>'
-      +'<div class="qty-box"><span>Pack cost</span><p>Each pack size keeps its own price. A 3-pack is not three times the 1-pack. Orders you already bought use the real receipt, not this average.</p>'+tierRows
-      +'<div class="qty-add-row"><input class="qty-n" inputmode="numeric" placeholder="Qty"><input class="qty-cost" inputmode="decimal" placeholder="Cost"><button type="button" class="secondary qty-add">Save pack</button></div></div>'
+      +'<div class="qty-box"><span>Cost per 1, 2 and 3 units</span><p>Leave a size blank when you do not have that price. A 3-pack is not three times the 1-pack. Orders you already bought keep the real receipt.</p>'
+      +'<div class="unit-costs">'+unitFields+'</div><button type="button" class="primary unit-save">Save 1, 2 and 3</button>'+tierRows
+      +'<div class="qty-add-row"><input class="qty-n" inputmode="numeric" placeholder="Other qty"><input class="qty-cost" inputmode="decimal" placeholder="Cost"><button type="button" class="secondary qty-add">Save pack</button></div></div>'
       +'<div class="profit-pair"><div><span>Profit after supplier</span><b class="'+(profit!=null&&profit<0?"negative":"")+'">'+(profit==null?"—":money(profit,c))+'</b></div><div><span>Supplier on these orders</span><b>'+(cost==null?"Not set":money(cost,c))+'</b></div></div>'
       +'<div class="mini-grid"><div class="mini-stat"><span>Allocated processing fees</span><b>'+(p.allocatedFees==null?"—":money(p.allocatedFees,c))+'</b></div><div class="mini-stat"><span>Contribution before ads</span><b>'+(beforeAds==null?"Incomplete":money(beforeAds,c))+'</b></div><div class="mini-stat"><span>Matched ad spend</span><b>'+(ad.matched?money(ad.spend,c):"Unallocated")+'</b></div><div class="mini-stat"><span>Est. contribution after matched ads</span><b>'+(afterAds==null?"Incomplete":money(afterAds,c))+'</b></div></div><p class="muted">Product contribution allocates actual order revenue and fees by line share. Ad matching is name-based; unmatched ads, store overhead and startup costs remain in store-level net profit.</p>'
       +'<div class="mini-grid"><div class="mini-stat"><span>Expected VIP (not collected)</span><b>'+money(vipShare,c)+'</b></div></div>'
@@ -478,40 +594,47 @@
     const card=detail.querySelector(".product-card");
     const save=card?.querySelector(".supplier-save");
     if(save) save.onclick=()=>saveSupplierCost(save);
+    const unitsBtn=card?.querySelector(".unit-save");
+    if(unitsBtn) unitsBtn.onclick=()=>saveUnitCosts(card);
     const add=card?.querySelector(".qty-add");
     if(add) add.onclick=()=>savePack(card);
     card?.querySelectorAll(".qty-remove").forEach(btn=>btn.onclick=()=>removePack(card,btn.dataset.qty));
   };
 
+  async function saveUnitCosts(card){
+    const title=card.dataset.title||card.querySelector("h2").textContent;
+    const jobs=[];
+    for(const input of card.querySelectorAll(".unit-cost")){
+      const qty=Number(input.dataset.qty);
+      const raw=input.value.trim();
+      if(!raw){ jobs.push([qty, null]); continue; }
+      const cost=moneyInput(raw);
+      if(cost==null || cost<0) return toast("Enter the cost for "+qty+" unit"+(qty===1?"":"s"),"bad");
+      jobs.push([qty, cost]);
+    }
+    let remote=true;
+    for(const job of jobs){
+      rememberQty(title, job[0], job[1]);
+      if(state.store?.id) remote=remote && await persistQty(title, job[0], job[1]);
+    }
+    toast(!state.store?.id?"Saved on this browser.":(remote?"Saved 1, 2 and 3 unit costs.":"Saved on this browser. The server rejected a cost."),"good");
+    renderProducts(state.store?.currency||"USD");
+  }
   async function savePack(card){
     const title=card.dataset.title||card.querySelector("h2").textContent;
     const qty=Math.round(Number(card.querySelector(".qty-n").value));
     const cost=moneyInput(card.querySelector(".qty-cost").value);
     if(!qty || qty<1) return toast("Enter the pack quantity","bad");
     if(cost==null) return toast("Enter the pack cost","bad");
-    const map=readLocalQty();
-    map[title]=map[title]||{};
-    map[title][qty]=cost;
-    writeLocalQty(map);
-    state.qtyCosts=map;
-    let savedRemote=false;
-    if(state.store?.id){
-      const existing=(state.costRules||[]).find(r=>r.kind==="qty_cost"&&r.label===title&&Number(r.priority)===qty);
-      const write=existing
-        ? await sb.from("cost_rules").update({value:cost,active:true}).eq("id",existing.id)
-        : await sb.from("cost_rules").insert({store_id:state.store.id,kind:"qty_cost",label:title,value:cost,priority:qty,active:true});
-      savedRemote=!write.error;
-      if(write.error) console.warn(write.error);
-    }
+    rememberQty(title, qty, cost);
+    const savedRemote=state.store?.id ? await persistQty(title, qty, cost) : false;
     toast(savedRemote?"Pack cost saved.":"Pack cost saved on this browser.");
     renderProducts(state.store?.currency||"USD");
   }
-  function removePack(card,qty){
+  async function removePack(card,qty){
     const title=card.dataset.title||card.querySelector("h2").textContent;
-    const map=readLocalQty();
-    if(map[title]) delete map[title][qty];
-    writeLocalQty(map);
-    state.qtyCosts=map;
+    rememberQty(title, Number(qty), null);
+    if(state.store?.id) await persistQty(title, Number(qty), null);
     renderProducts(state.store?.currency||"USD");
   }
 
@@ -711,7 +834,8 @@
         +'<article><span>Refunds</span><b>'+money(refunds,c)+'</b><small>'+(refunds>0.004?"Already taken out of revenue":"No refunds in this range")+'</small></article>'
         +'</div>'
         +'<p class="simple-month">'+esc(monthName)+' so far <b>'+money(month.collected,c)+'</b> revenue · '+Math.round(n(month.orders))+' orders · net profit <b>'+money(month.profit,c)+'</b>'
-        +(rate?' · after tax <b>'+money(afterTax,c)+'</b>':'')+'</p>';
+        +(rate?' · after tax <b>'+money(afterTax,c)+'</b>':'')+'</p>'
+        +projectedSpendHtml(c);
     }
     const chartCard=document.querySelector("#page-overview .chart-card");
     if(chartCard){
@@ -851,9 +975,71 @@
     });
   }
 
+  function dollars(v,c){
+    return money(Math.round(n(v)),c).replace(/\.00$/,"");
+  }
+  function metaProjection(){
+    if(typeof PreselaVip==="undefined" || !PreselaVip.projectMetaSpend || !state.vipReady) return null;
+    return PreselaVip.projectMetaSpend(state.vipAds||[]);
+  }
+  function projectedSpendHtml(c){
+    const projection=metaProjection();
+    if(!projection || !projection.count) return "";
+    return '<p class="simple-project"><span>Projected Meta today</span><b>'+dollars(projection.low,c)+"–"+dollars(projection.high,c)+'</b><small>'
+      +projection.count+" campaign"+(projection.count===1?"":"s")+" still on · about "+dollars(projection.budget,c)+" if they hit the budgets. On a $50 budget Meta says about $47.50 to $87.50.</small></p>";
+  }
+  function paintProjectedSpend(){
+    const box=$("projected-spend");
+    if(!box) return;
+    const c=state.store?.currency||"USD";
+    const projection=metaProjection();
+    if(!state.vipReady){
+      box.innerHTML='<p class="muted">Loading the campaigns that are still on.</p>';
+      return;
+    }
+    if(!projection || !projection.count){
+      box.innerHTML='<p class="muted">No Meta campaign spent on the latest day, so there is nothing to project.</p>';
+      return;
+    }
+    box.innerHTML='<div class="table-wrap"><table><thead><tr><th>Campaign still on</th><th>Daily budget</th><th>Meta low</th><th>Meta high</th></tr></thead><tbody>'
+      +projection.campaigns.map(row=>{
+        const how=row.source==="name"?"in the name":"guessed from the last week";
+        return '<tr><td><b>'+esc(row.name)+'</b></td><td>'+money(row.budget,c)+'<small>'+how+'</small></td><td>'+money(row.low,c)+'</td><td>'+money(row.high,c)+'</td></tr>';
+      }).join("")
+      +'</tbody></table></div><p class="muted">Together that is '+dollars(projection.low,c)+"–"+dollars(projection.high,c)+' today, about '+dollars(projection.budget,c)+' on an average day. Last spend day '+esc(projection.asOf)+'.</p>';
+  }
+
+  function paintOffCampaigns(){
+    const box=$("off-campaigns");
+    if(!box) return;
+    const c=state.store?.currency||"USD";
+    if(typeof PreselaVip==="undefined"){
+      box.innerHTML='<p class="muted">VIP math did not load.</p>';
+      return;
+    }
+    if(!state.vipReady){
+      box.innerHTML='<p class="muted">Checking turned-off campaigns…</p>';
+      return;
+    }
+    if(state.vipError){
+      box.innerHTML='<p class="muted">Could not load the campaign check. Refresh and try again.</p>';
+      return;
+    }
+    const rows=PreselaVip.offProfitable(state.vipAds||[], state.vipItems||[], state.vipSubs||[], state.vipTx||[], state.vipNow||new Date());
+    if(!rows.length){
+      box.innerHTML='<p class="muted">No turned-off campaign is profitable once the $39.99 is counted.</p>';
+      return;
+    }
+    box.innerHTML='<div class="table-wrap"><table class="off-table"><thead><tr><th>Campaign</th><th>Product</th><th>Spend</th><th>Last spend</th><th>VIP collected</th><th>Profit</th><th>ROAS with VIP</th><th>Front end</th></tr></thead><tbody>'
+      +rows.map(r=>'<tr><td><b>'+esc(r.name)+'</b><small>'+esc(r.provider)+' · '+r.paid+' paid · '+r.finished+' finished trial</small></td><td>'+esc(r.product)+'</td><td>'+money(r.spend,c)+'</td><td>'+esc(r.last)+'</td><td>'+money(r.vipCash,c)+'</td><td class="positive"><b>'+money(r.profit,c)+'</b></td><td>'+r.roas.toFixed(2)+'×</td><td>'+r.frontRoas.toFixed(2)+'×</td></tr>').join("")
+      +'</tbody></table></div>';
+  }
+
   const prevRender=render;
   render=function(){
     prevRender();
     paintChrome();
+    paintOffCampaigns();
+    paintProjectedSpend();
   };
 })();
