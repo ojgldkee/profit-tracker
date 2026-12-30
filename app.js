@@ -516,8 +516,15 @@ function renderCreatives(currency){
   observeMedia($("creative-grid"));
 }
 $("gallery-search").oninput=()=>renderCreatives(state.store?.currency||"USD");
+function creativeSrc(adId,kind){
+  const id=String(adId||"");
+  if(!/^\d{5,25}$/.test(id)||!state.store?.id)return "";
+  return SUPABASE_URL+"/functions/v1/creative-image?store_id="+encodeURIComponent(state.store.id)+"&ad_id="+encodeURIComponent(id)+"&v=3"+(kind==="video"?"&kind=video":"");
+}
 function metaThumb(a){
-  return '<span class="mc-thumb" data-media="'+esc(adKey(a))+'"><span>Preview</span></span>';
+  const src=creativeSrc(a.ad_id);
+  const video=assetFor(a)?.media_type==="video";
+  return '<span class="mc-thumb" data-media="'+esc(adKey(a))+'">'+(src?'<img alt="" src="'+esc(src)+'">':'<span>Preview</span>')+(video?'<span class="mc-play">▶</span>':'')+'</span>';
 }
 function mediaButton(a){
   return '<button type="button" class="mc-open" aria-label="Preview '+esc(a.ad_name)+'" data-preview="'+esc(adKey(a))+'">'+metaThumb(a)+'</button>';
@@ -603,9 +610,12 @@ async function showMetaAd(ad){
   dialog.onclose=()=>{dialog.replaceChildren();dialog.remove()};
   dialog.onclick=e=>{if(e.target===dialog)dialog.close()};
   const stage=dialog.querySelector(".mc-stage"),actions=dialog.querySelector(".mc-options");
+  const posterSrc=creativeSrc(ad.ad_id);
+  if(posterSrc){const img=new Image();img.alt=ad.ad_name;img.src=posterSrc;stage.replaceChildren(img)}
   const add=(title,fn)=>{const b=document.createElement("button");b.textContent=title;b.onclick=fn;actions.append(b)};
   async function load(preview=false){
-    actions.replaceChildren();stage.textContent="Loading ad…";
+    actions.replaceChildren();
+    if(!posterSrc)stage.textContent="Loading ad…";
     let item;
     try{item=(await invokeMeta("creativeMedia",{account_id:ad.account_id,ad_ids:[ad.ad_id],full:true,preview})).items?.[0]}catch{}
     if(!dialog.open||store!==state.store?.id)return;
@@ -619,16 +629,21 @@ async function showMetaAd(ad){
       f.sandbox="allow-scripts allow-same-origin allow-popups";f.src=item.frame;stage.replaceChildren(f);
     };
     const poster=()=>{
-      const urls=[...new Set([item?.image,item?.thumbnail,realImage(old.media_url),realImage(old.thumbnail_url)].filter(Boolean))];
+      const urls=[...new Set([posterSrc,item?.image,item?.thumbnail,realImage(old.media_url),realImage(old.thumbnail_url)].filter(Boolean))];
       const img=new Image();img.alt=ad.ad_name;img.referrerPolicy="no-referrer";
       const next=()=>{if(urls.length)img.src=urls.shift();else if(item?.frame)frame();else stage.textContent="Media unavailable. Retry or open the ad in Meta."};
       img.onerror=next;stage.replaceChildren(img);next();
     };
     if(item?.source){
       const video=document.createElement("video");video.controls=true;video.playsInline=true;video.preload="metadata";
-      video.poster=item.thumbnail||item.image||"";video.onerror=()=>{if(item.frame)frame();else if(!preview)load(true);else poster()};
+      video.poster=posterSrc||item.thumbnail||item.image||"";
+      video.onerror=()=>{if(posterSrc){const img=new Image();img.alt=ad.ad_name;img.src=posterSrc;stage.replaceChildren(img)}else if(item.frame)frame();else poster()};
       video.src=item.source;stage.replaceChildren(video);
       add("Replay opening",()=>{video.currentTime=0;video.play().catch(()=>{})});
+    }else if(posterSrc && (item?.kind==="video"||assetFor(ad)?.media_type==="video")){
+      const video=document.createElement("video");video.controls=true;video.playsInline=true;video.preload="metadata";video.poster=posterSrc;
+      video.onerror=()=>{const img=new Image();img.alt=ad.ad_name;img.src=posterSrc;stage.replaceChildren(img)};
+      video.src=creativeSrc(ad.ad_id,"video");stage.replaceChildren(video);
     }else if(item?.frame&&(item.kind==="video"||preview||!item.image))frame();
     else {
       poster();

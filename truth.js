@@ -1003,12 +1003,12 @@
     }
     box.innerHTML='<div class="project-hero"><span>Projected Meta today</span><b>'+dollars(projection.low,c)+"–"+dollars(projection.high,c)+'</b><small>'
       +projection.count+" campaign"+(projection.count===1?"":"s")+" still on · about "+dollars(projection.budget,c)+" if they hit the budgets. On a $50 budget Meta says about $47.50 to $87.50.</small></div>"
-      +'<div class="table-wrap"><table><thead><tr><th>Campaign still on</th><th>Daily budget</th><th>Meta low</th><th>Meta high</th></tr></thead><tbody>'
+      +'<details class="project-list"><summary>Campaign budgets</summary><div class="table-wrap"><table><thead><tr><th>Campaign still on</th><th>Daily budget</th><th>Meta low</th><th>Meta high</th></tr></thead><tbody>'
       +projection.campaigns.map(row=>{
         const how=row.source==="name"?"in the name":"guessed from the last week";
         return '<tr><td><b>'+esc(row.name)+'</b></td><td>'+money(row.budget,c)+'<small>'+how+'</small></td><td>'+money(row.low,c)+'</td><td>'+money(row.high,c)+'</td></tr>';
       }).join("")
-      +'</tbody></table></div>';
+      +'</tbody></table></div></details>';
   }
 
   function paintOffCampaigns(){
