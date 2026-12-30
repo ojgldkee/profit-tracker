@@ -504,27 +504,40 @@ function metaAdRows(){
 }
 function renderCreatives(currency){
   renderAdAccountPicker();
-  const rows=metaAdRows(),t=totalsForAds(rows);
+  let rows=metaAdRows(),note="";
+  if(!rows.length && state.adComparisonRows?.length){
+    const saved=state.ads;
+    state.ads=state.adComparisonRows;
+    rows=metaAdRows();
+    state.ads=saved;
+    if(rows.length)note="No ad-level spend in this range. Showing the latest creatives.";
+  }
+  const t=totalsForAds(metaAdRows());
   const stats=[["Ad spend",money(t.spend,currency)],["Website purchases",t.purchases.toLocaleString()],["Purchase value",money(t.revenue,currency)],["Cost per purchase",t.purchases?money(t.spend/t.purchases,currency):"—"],["ROAS",t.spend?(t.revenue/t.spend).toFixed(2)+"×":"—"]];
   $("creative-metrics").innerHTML=stats.map(([label,value])=>'<div><span>'+label+'</span><strong>'+value+'</strong></div>').join("");
+  const notice=$("creative-account-notice");
+  if(notice)notice.textContent=note;
   const q=$("gallery-search").value;
   const filtered=rows.filter(a=>adMatchesQuery(a,q));
   $("creative-grid").innerHTML=filtered.map(a=>'<button type="button" class="mc-card" data-preview="'+esc(adKey(a))+'">'+
     metaThumb(a)+'<span class="mc-info"><strong>'+esc(a.ad_name)+'</strong><small>'+esc(a.campaign_name)+'</small><span class="mc-hook" data-hook="'+esc(adKey(a))+'"></span>'+
     '<span class="mc-kpis"><span>Spend<b>'+money(a.spend,currency)+'</b></span><span>Purchases<b>'+a.purchases+'</b></span><span>Value<b>'+money(a.revenue,currency)+'</b></span><span>ROAS<b>'+(a.spend?adRates(a).roas.toFixed(2)+"×":"—")+'</b></span></span></span></button>').join("")||
     '<p class="mc-empty">No matching Meta ads in this account and date range.</p>';
-  observeMedia($("creative-grid"));
 }
 $("gallery-search").oninput=()=>renderCreatives(state.store?.currency||"USD");
 function creativeSrc(adId,kind){
   const id=String(adId||"");
   if(!/^\d{5,25}$/.test(id)||!state.store?.id)return "";
-  return SUPABASE_URL+"/functions/v1/creative-image?store_id="+encodeURIComponent(state.store.id)+"&ad_id="+encodeURIComponent(id)+"&v=3"+(kind==="video"?"&kind=video":"");
+  return SUPABASE_URL+"/functions/v1/creative-image?store_id="+encodeURIComponent(state.store.id)+"&ad_id="+encodeURIComponent(id)+"&v=4"+(kind==="video"?"&kind=video":"");
 }
 function metaThumb(a){
   const src=creativeSrc(a.ad_id);
   const video=assetFor(a)?.media_type==="video";
   return '<span class="mc-thumb" data-media="'+esc(adKey(a))+'">'+(src?'<img alt="" src="'+esc(src)+'">':'<span>Preview</span>')+(video?'<span class="mc-play">▶</span>':'')+'</span>';
+}
+function libraryHref(ad){
+  const q=encodeURIComponent(ad.ad_name||ad.campaign_name||"Presela");
+  return "https://www.facebook.com/ads/library/?active_status=all&ad_type=all&country=US&q="+q+"&search_type=keyword_unordered&media_type=all";
 }
 function mediaButton(a){
   return '<button type="button" class="mc-open" aria-label="Preview '+esc(a.ad_name)+'" data-preview="'+esc(adKey(a))+'">'+metaThumb(a)+'</button>';
@@ -583,6 +596,7 @@ function paintThumb(el,item){
   const old=assetFor({provider,account_id,ad_id})||{};
   const hook=el.closest(".mc-card")?.querySelector(".mc-hook");
   if(hook)hook.textContent=item?.copy||item?.headline||old.primary_text||old.headline||"";
+  if(el.querySelector("img")?.src.includes("creative-image"))return;
   const images=[...new Set([item?.thumbnail,item?.image,realImage(old.thumbnail_url),realImage(old.media_url)].filter(Boolean))];
   const img=new Image();img.alt="";img.referrerPolicy="no-referrer";
   const fallback=()=>{if(images.length)img.src=images.shift();else el.textContent="View ad"};
@@ -595,7 +609,16 @@ function paintThumb(el,item){
 document.addEventListener("click",e=>{
   const b=e.target.closest("[data-preview]");
   if(!b)return;
-  const row=metaAdRows().find(a=>adKey(a)===b.dataset.preview);
+  const row=(()=>{
+    const found=list=>list.find(a=>adKey(a)===b.dataset.preview);
+    const current=found(metaAdRows());
+    if(current||!state.adComparisonRows)return current;
+    const saved=state.ads;
+    state.ads=state.adComparisonRows;
+    const older=found(metaAdRows());
+    state.ads=saved;
+    return older;
+  })();
   if(row)showMetaAd(row);
 });
 async function showMetaAd(ad){
@@ -604,7 +627,7 @@ async function showMetaAd(ad){
   dialog.innerHTML='<div class="mc-title"><strong>'+esc(ad.ad_name)+'</strong><button aria-label="Close preview">×</button></div>'+
     '<div class="mc-layout"><div class="mc-stage" aria-live="polite">Loading ad…</div><div class="mc-side"><small>'+esc(ad.campaign_name)+' · '+esc(ad.adset_name)+'</small>'+
     '<h3></h3><p></p><div class="mc-numbers">Meta website purchases <b>'+ad.purchases+'</b><br>Purchase value <b>'+money(ad.revenue,c)+'</b><br>Spend <b>'+money(ad.spend,c)+'</b><br>CPA <b>'+(ad.purchases?money(ad.spend/ad.purchases,c):"—")+'</b></div>'+
-    '<div class="mc-options"></div><a target="_blank" rel="noopener noreferrer" href="https://adsmanager.facebook.com/adsmanager/manage/ads?act='+encodeURIComponent(metaAccountKey(ad.account_id))+'&amp;selected_ad_ids='+encodeURIComponent(ad.ad_id)+'">Open in Meta Ads Manager ↗</a></div></div>';
+    '<div class="mc-options"></div><a target="_blank" rel="noopener noreferrer" href="'+libraryHref(ad)+'">Open in Meta Ad Library</a><a target="_blank" rel="noopener noreferrer" href="https://adsmanager.facebook.com/adsmanager/manage/ads?act='+encodeURIComponent(metaAccountKey(ad.account_id))+'&selected_ad_ids='+encodeURIComponent(ad.ad_id)+'">Open in Meta Ads Manager</a></div></div>';
   document.body.append(dialog);dialog.showModal();
   dialog.querySelector("button").onclick=()=>dialog.close();
   dialog.onclose=()=>{dialog.replaceChildren();dialog.remove()};
@@ -634,24 +657,20 @@ async function showMetaAd(ad){
       const next=()=>{if(urls.length)img.src=urls.shift();else if(item?.frame)frame();else stage.textContent="Media unavailable. Retry or open the ad in Meta."};
       img.onerror=next;stage.replaceChildren(img);next();
     };
+    const showStill=()=>{
+      if(!posterSrc){stage.textContent="No picture for this ad yet.";return}
+      const img=new Image();img.alt=ad.ad_name;img.src=posterSrc;
+      img.onerror=()=>stage.textContent="Picture did not load. Open it in the Ad Library.";
+      stage.replaceChildren(img);
+    };
     if(item?.source){
-      const video=document.createElement("video");video.controls=true;video.playsInline=true;video.preload="metadata";
-      video.poster=posterSrc||item.thumbnail||item.image||"";
-      video.onerror=()=>{if(posterSrc){const img=new Image();img.alt=ad.ad_name;img.src=posterSrc;stage.replaceChildren(img)}else if(item.frame)frame();else poster()};
+      const video=document.createElement("video");video.controls=true;video.playsInline=true;video.preload="metadata";video.poster=posterSrc;
+      video.onerror=showStill;
       video.src=item.source;stage.replaceChildren(video);
       add("Replay opening",()=>{video.currentTime=0;video.play().catch(()=>{})});
-    }else if(posterSrc && (item?.kind==="video"||assetFor(ad)?.media_type==="video")){
-      const video=document.createElement("video");video.controls=true;video.playsInline=true;video.preload="metadata";video.poster=posterSrc;
-      video.onerror=()=>{const img=new Image();img.alt=ad.ad_name;img.src=posterSrc;stage.replaceChildren(img)};
-      video.src=creativeSrc(ad.ad_id,"video");stage.replaceChildren(video);
-    }else if(item?.frame&&(item.kind==="video"||preview||!item.image))frame();
-    else {
-      poster();
-      if((item?.kind||old.media_type)==="video")actions.append("Video unavailable · poster only");
-    }
+    }else showStill();
     if(item?.frame)add("Feed preview",frame);
-    else if(!preview)add("Try feed preview",()=>load(true));
-    add("Reload media",()=>load());
+    add("Reload picture",()=>{if(posterSrc){const img=new Image();img.alt=ad.ad_name;img.src=posterSrc+"&t="+Date.now();stage.replaceChildren(img)}});
   }
   await load();
 }

@@ -379,3 +379,8 @@ em.up{color:#79dcb0}em.down{color:#ff9aa2}
 .simple-project b{display:block;margin:6px 0;font-size:32px!important;letter-spacing:-.03em}
 .simple-project small{display:block;color:#b7c3d1;font-size:15px!important;line-height:1.45}
 #projected-spend small{display:block;color:#9aa6b4;margin-top:4px}
+body,body *{caret-color:transparent;cursor:default}
+body :is(a,button,summary,select,label,[role="button"]){cursor:pointer}
+body :is(input,textarea,[contenteditable="true"]){caret-color:auto}
+body :is(input:not([type="button"]):not([type="submit"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),textarea,[contenteditable="true"]){cursor:text}
+.mc-side a{display:block;margin-top:10px}
