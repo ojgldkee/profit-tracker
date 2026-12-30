@@ -22,7 +22,7 @@
   #app .card th{font-size:14px!important;padding:14px 12px!important}
 }
 #app #pt-data-warning{position:static!important;background:#302519!important;color:#ffcd89!important;border:1px solid #664925;border-radius:8px;font:500 15px/1.45 system-ui!important;text-align:left!important;padding:12px 14px!important;margin:0 0 18px}
-body.is-loading #page-ads.active{opacity:1;pointer-events:auto}
+body.is-loading #page-ads.active{pointer-events:auto}
 #page-ads{--edge:#273244;--base:#101722;--blue:#8dc0ff;--dim:#a1b0c5;color:#edf3ff;font:16px/1.45 system-ui,sans-serif;min-width:0;color-scheme:dark;font-variant-numeric:tabular-nums}
 #page-ads.active{display:flex;flex-direction:column;gap:22px}
 #page-ads :is(button,input,select){font:inherit;color:inherit;min-width:0;box-sizing:border-box}

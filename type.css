@@ -193,7 +193,12 @@ body.is-loading .page.active{opacity:.45;pointer-events:none;transition:opacity 
 .sub-explain b{font-size:22px}
 @media(max-width:900px){.month-board{grid-template-columns:1fr}}
 
-#load-state{display:none!important}
+#load-state.hidden{display:none!important}
+body.is-loading #load-state{display:inline-flex!important}
+#load-bar{position:fixed;top:0;left:0;z-index:4000;height:3px;width:42%;background:#8eb7ff;box-shadow:0 0 14px #8eb7ff;pointer-events:none;animation:pt-load .9s ease-in-out infinite}
+#load-bar[hidden]{display:none!important}
+@keyframes pt-load{0%{transform:translateX(-120%)}100%{transform:translateX(260%)}}
+body.is-loading #page-ads .ax-sheet,body.is-loading #page-ads .ax-pulse,body.is-loading #page-ads .project-hero{opacity:.45;transition:opacity .15s ease}
 
 .comparison span{font-size:15px!important;letter-spacing:.04em!important}
 .comparison b{font-size:24px!important}

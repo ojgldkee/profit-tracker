@@ -293,11 +293,26 @@ async function loadData(){
 }
 function setBusy(on){
   state.busy=on?1:0;
-  const el=$("load-state");
-  if(el) el.classList.add("hidden");
-  const btn=$("refresh-btn");
-  if(btn) btn.textContent=on?"Loading…":"Refresh";
-  document.body.classList.toggle("is-loading", !!on);
+  if(on)state.busySince=Date.now();
+  const apply=show=>{
+    const el=$("load-state");
+    if(el){
+      el.classList.toggle("hidden", !show);
+      if(show)el.innerHTML='<i class="fa-solid fa-spinner fa-spin"></i> Loading';
+    }
+    document.body.classList.toggle("is-loading", !!show);
+    let bar=document.getElementById("load-bar");
+    if(!bar){bar=document.createElement("div");bar.id="load-bar";document.body.append(bar)}
+    bar.hidden=!show;
+    const btn=$("refresh-btn");
+    if(btn)btn.textContent=show?"Loading…":"Refresh";
+  };
+  if(!on){
+    const wait=Math.max(0,450-((Date.now())-(state.busySince||0)));
+    const stamp=state.busySince;
+    if(wait){setTimeout(()=>{if(state.busySince===stamp&&!state.busy)apply(false)},wait);return}
+  }
+  apply(on);
 }
 function shopifyLedgerReady(){
   return state.integrations.some(x=>x.provider==="shopify"&&x.status==="connected"&&!!x.last_sync_at);
@@ -365,9 +380,6 @@ async function uploadAvatar(file){
 }
 
 function render(){
-  state.busy=0;
-  $("load-state")?.classList.add("hidden");
-  document.body.classList.remove("is-loading");
   const s=summary(),currency=state.store?.currency||"USD";
   if($("range-note")){
     const start=state.range>=3000?(state.dailyAll[0]?.day||storeToday()):isoStart(state.range), end=storeToday();
@@ -1194,13 +1206,16 @@ function renderAds(){
   const inventory=state.adInventory?.store===state.store?.id&&Date.now()-state.adInventory.at<=300000?state.adInventory:null;
   const shortDay=d=>new Date(d+"T12:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"UTC"});
   const latest=storeToday(),y=shiftDate(latest,-1),before=shiftDate(latest,-2);
+  const focus=state.range<=1?latest:y, prior=state.range<=1?y:before;
   const compare=(state.adComparisonRows||[]).filter(campaignScope);
   const accountKeys=day=>new Set(compare.filter(x=>x.day===day).map(x=>x.provider+"|"+(x.provider==="meta"?metaAccountKey(x.account_id):x.account_id)));
-  const nowKeys=accountKeys(y),priorKeys=accountKeys(before);
+  const nowKeys=accountKeys(focus),priorKeys=accountKeys(prior);
   const sameCoverage=nowKeys.size===priorKeys.size&&[...nowKeys].every(key=>priorKeys.has(key));
-  const dayNow=comparisonFor(compare,y),dayBefore=comparisonFor(compare,before);
+  const dayNow=comparisonFor(compare,focus),dayBefore=comparisonFor(compare,prior);
   const format=(row,key)=>!row?"—":key==="roas"?(row.spend?(row.revenue/row.spend).toFixed(2)+"×":"—"):key==="cpa"?(row.purchases?money(row.spend/row.purchases,c):"—"):key==="purchases"?row.purchases.toLocaleString():money(row[key],c);
-  $("ad-morning-date").textContent=shortDay(y)+" vs "+shortDay(before)+" · Account total";
+  const cap=document.querySelector("#page-ads .ax-caption strong");
+  if(cap)cap.textContent=state.range<=1?"Today":"Yesterday";
+  $("ad-morning-date").textContent=shortDay(focus)+" vs "+shortDay(prior)+" · Account total";
   $("ad-morning").innerHTML=[["Reported ROAS","roas"],["CPA","cpa"],["Purchases","purchases"],["Spend","spend"],["Reported revenue","revenue"]].map(([label,key])=>'<div class="morning-tile"><span>'+label+'</span><b>'+format(dayNow,key)+'</b><div>'+deltaHtml(sameCoverage?rateDelta(dayNow,dayBefore,key):null,key==="cpa",key==="spend")+' <small>was '+format(dayBefore,key)+'</small></div></div>').join("");
   const alerts=[];
   if(!dayNow||!dayBefore)alerts.push("Comparison unavailable: one or both days have no imported rows.");
@@ -1209,7 +1224,7 @@ function renderAds(){
     const roas=rateDelta(dayNow,dayBefore,"roas"),cpa=rateDelta(dayNow,dayBefore,"cpa");
     if(roas!=null&&roas<=-.15)alerts.push("Reported ROAS fell "+Math.round(-roas*100)+"%.");
     if(cpa!=null&&cpa>=.15)alerts.push("CPA rose "+Math.round(cpa*100)+"%.");
-    if(dayNow.spend>0&&dayNow.purchases===0)alerts.push("Yesterday had spend but no reported purchases.");
+    if(dayNow.spend>0&&dayNow.purchases===0)alerts.push((state.range<=1?"Today":"Yesterday")+" had spend but no reported purchases.");
   }
   const fresh=(state.integrations||[]).filter(x=>providers.includes(x.provider)&&x.status==="connected"&&(state.provider==="all"||x.provider===state.provider));
   if(fresh.some(x=>!x.last_sync_at||Date.now()-Date.parse(x.last_sync_at)>45*60000))alerts.push("One or more ad sources are stale; verify data before changing budgets.");
