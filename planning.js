@@ -166,4 +166,11 @@
     }
   };
   const oldRender=render;render=function(){oldRender();renderPlanning()};
+  document.getElementById("plan-tabs")?.addEventListener("click",event=>{
+    const button=event.target.closest("button");
+    if(!button)return;
+    document.querySelectorAll("#plan-tabs button").forEach(item=>item.classList.toggle("active",item===button));
+    document.querySelectorAll("#page-planning .plan-panel").forEach(panel=>panel.classList.toggle("active",panel.dataset.plan===button.dataset.plan));
+    document.getElementById("page-planning")?.scrollIntoView({block:"start"});
+  });
 })();
