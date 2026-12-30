@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css"/>
   <link rel="stylesheet" href="./styles.css?v=27"/>
   <link rel="stylesheet" href="./type.css?v=53"/>
-  <link rel="stylesheet" href="./ads.css?v=1"/>
+  <link rel="stylesheet" href="./ads.css?v=2"/>
   <link rel="stylesheet" href="./media.css?v=1"/>
 </head>
 <body>
@@ -188,6 +188,9 @@
     </section>
 
     <section id="page-ads" class="page">
+      <article class="card" id="projected-spend-card">
+        <div id="projected-spend"></div>
+      </article>
       <div class="ax-pulse">
         <div class="ax-caption"><strong>Yesterday</strong><span id="ad-morning-date"></span></div>
         <div id="ad-morning"></div>
@@ -220,10 +223,6 @@
         <div id="ads-ledger"><div id="ad-campaign-list" tabindex="0" role="region" aria-label="Performance table"></div></div>
         <div class="ax-foot"><span id="ad-result-count" aria-live="polite"></span><span id="ad-status-note"></span><button id="ad-status-refresh">Refresh status</button></div>
       </div>
-      <article class="card" id="projected-spend-card">
-        <div class="card-head"><div><p class="kicker">TODAY</p><h2>Projected Meta spend</h2></div><small class="muted">Campaigns still on. A $50 daily budget is about $47.50 to $87.50.</small></div>
-        <div id="projected-spend"></div>
-      </article>
       <article class="card" id="off-campaign-card">
         <div class="card-head"><div><p class="kicker">TURNED OFF</p><h2>Profitable once VIP is counted</h2></div><small class="muted">Shopify sales of that product plus the $39.99 already collected, split by spend. Not the ad platform ROAS.</small></div>
         <div id="off-campaigns"></div>
@@ -631,7 +630,7 @@
 <script src="./expenses.js?v=42"></script>
 <script src="./economics.js?v=35"></script>
 <script src="./vip.js?v=2"></script>
-<script src="./truth.js?v=50"></script>
+<script src="./truth.js?v=51"></script>
 <script src="./payments.js?v=2"></script>
 <script src="./planning.js?v=2"></script>
 </body>
