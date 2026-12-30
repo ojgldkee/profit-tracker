@@ -4,7 +4,7 @@ const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 const API=SUPABASE_URL+"/functions/v1/profit-api";
 const META_API=SUPABASE_URL+"/functions/v1/profit-meta";
 
-const state={session:null,store:null,stores:[],addingStore:false,editingShopify:false,editingMeta:false,addingMeta:false,pendingMetaToken:"",pendingMetaAccounts:[],daily:[],dailyAll:[],previousDaily:[],ads:[],orders:[],products:[],expenses:[],creatives:[],creativeDaily:[],customerDaily:[],customerSummary:null,subscriptions:[],subscriptionSummary:null,subscriptionStatuses:[],cohortMonthly:[],cohortWeekly:[],anomalyAlerts:[],attributionSummary:[],attributionDaily:[],freshness:null,integrations:[],runs:[],catalog:[],assets:[],excludedAds:[],openAd:null,range:7,provider:"all",adAccount:"",adQuery:"",adCampaign:"",adSet:"",adSort:"spend",authMode:"signin",autoRangeAdjusted:false};
+const state={session:null,store:null,stores:[],addingStore:false,editingShopify:false,editingMeta:false,addingMeta:false,pendingMetaToken:"",pendingMetaAccounts:[],daily:[],dailyAll:[],previousDaily:[],ads:[],orders:[],products:[],expenses:[],creatives:[],creativeDaily:[],customerDaily:[],customerSummary:null,subscriptions:[],subscriptionSummary:null,subscriptionStatuses:[],cohortMonthly:[],cohortWeekly:[],anomalyAlerts:[],attributionSummary:[],attributionDaily:[],freshness:null,integrations:[],runs:[],catalog:[],assets:[],excludedAds:[],openAd:null,range:7,provider:"all",adAccount:"",adQuery:"",adCampaign:"",adSet:"",adStatus:"active",adSort:"spend",authMode:"signin",autoRangeAdjusted:false};
 
 const $=id=>document.getElementById(id);
 const money=(v,c="USD")=>new Intl.NumberFormat("en-US",{style:"currency",currency:c,maximumFractionDigits:2}).format(Number(v||0));
@@ -131,6 +131,7 @@ function openPage(page){
   document.querySelectorAll(".page").forEach(p=>p.classList.toggle("active",p.id==="page-"+page));
   $("page-title").textContent=page[0].toUpperCase()+page.slice(1);
   $("page-kicker").textContent=({overview:"FINANCIAL TRUTH",profit:"CONTRIBUTION ECONOMICS",ads:"MEDIA PERFORMANCE",creatives:"CREATIVE ECONOMICS",customers:"CUSTOMER ECONOMICS",subscriptions:"SUBSCRIPTION ECONOMICS",payments:"PAYMENTS & CASH FLOW",planning:"SUBSCRIPTION & CASH PLANNING",orders:"ORDER ECONOMICS",products:"PRODUCT ECONOMICS",expenses:"COST CONTROL",settings:"DATA CONNECTIONS"})[page]||"PROFIT TRACKER";
+  if(page==="ads"){resetAdDesk();renderAds();window.scrollTo(0,0)}
   if(page==="profit" && state.session && state.store?.id){
     state.range=1;
     if($("range-select"))$("range-select").value="1";
@@ -207,7 +208,7 @@ async function readAllRows(query){
 }
 function dataWarning(message){
   let el=document.getElementById("pt-data-warning");
-  if(!el){el=document.createElement("div");el.id="pt-data-warning";el.setAttribute("role","alert");el.style.cssText="position:sticky;top:0;z-index:1000;background:#8b2f19;color:white;padding:12px 18px;font-weight:600;text-align:center";document.body.prepend(el);}
+  if(!el){el=document.createElement("div");el.id="pt-data-warning";el.setAttribute("role","alert");el.style.cssText="position:sticky;top:0;z-index:1000;background:#8b2f19;color:white;padding:12px 18px;font-weight:600;text-align:center";document.querySelector("main.main").prepend(el);}
   el.textContent=message||"";el.hidden=!message;
 }
 function requireRead(result,source){
@@ -893,7 +894,7 @@ function renderAdAccountPicker(){
   select.value=state.adAccount;
   select.disabled=accounts.length===0;
   select.onchange=()=>{
-    state.adAccount=select.value;
+    state.adAccount=select.value;resetAdDesk();
     state.provider="all";
     renderAds();
     renderCreatives(state.store?.currency||"USD");
@@ -1105,7 +1106,7 @@ function renderAdDetail(ad,c){
 }
 function adHaystack(a){
   const asset=assetFor(a)||{};
-  return [a.ad_name,a.campaign_name,a.adset_name,asset.headline,asset.primary_text].join(" ").toLowerCase();
+  return [a.ad_name,a.campaign_name,a.adset_name,a.campaign_id,a.adset_id,a.ad_id,asset.headline,asset.primary_text].join(" ").toLowerCase();
 }
 function adMatchesQuery(a, query){
   const words=String(query||"").toLowerCase().split(/\s+/).filter(Boolean);
@@ -1113,36 +1114,59 @@ function adMatchesQuery(a, query){
   const hay=adHaystack(a);
   return words.every(word=>hay.includes(word));
 }
-function sortAds(list){
-  const copy=[...list];
-  const rate=adRates;
-  if(state.adSort==="cpm-desc") copy.sort((a,b)=>rate(b).cpm-rate(a).cpm);
-  else if(state.adSort==="cpm-asc") copy.sort((a,b)=>rate(a).cpm-rate(b).cpm);
-  else if(state.adSort==="ctr") copy.sort((a,b)=>rate(b).ctr-rate(a).ctr);
-  else if(state.adSort==="cpc") copy.sort((a,b)=>rate(a).cpc-rate(b).cpc||b.spend-a.spend);
-  else if(state.adSort==="roas-desc") copy.sort((a,b)=>rate(b).roas-rate(a).roas);
-  else if(state.adSort==="roas-asc") copy.sort((a,b)=>rate(a).roas-rate(b).roas);
-  else copy.sort((a,b)=>b.spend-a.spend);
-  return copy;
+const desk={};
+function resetAdDesk(){
+  Object.assign(desk,{store:state.store?.id,level:0,campaign:null,set:null,asc:false,rule:""});
+  Object.assign(state,{adQuery:"",adCampaign:"",adSet:"",adStatus:"active",adSort:"spend",openAd:null,provider:"all"});
+  for(const id of ["ad-search","ad-campaign-filter","ad-set-filter","ax-rule"])$(id).value="";
+  $("ad-status").value="active";
+  $("ax-more").classList.add("hidden");
+  $("ax-filters").setAttribute("aria-expanded","false");
+  $("ad-campaign-list").scrollTo(0,0);
 }
-function fillAdSelect(id, values, allLabel, current){
-  const el=$(id);
-  if(!el) return "";
-  const unique=values.filter(Boolean).sort((a,b)=>a.localeCompare(b));
-  const html='<option value="">'+esc(allLabel)+'</option>'+unique.map(v=>'<option value="'+esc(v)+'">'+esc(v)+'</option>').join("");
-  if(el.dataset.opts!==html){ el.innerHTML=html; el.dataset.opts=html; }
-  const next=unique.includes(current)?current:"";
-  if(el.value!==next) el.value=next;
-  return next;
+function setDeskLevel(level){
+  desk.level=level;
+  if(level===0)desk.campaign=null;
+  if(level<2)desk.set=null;
+  state.openAd=null;
+  $("ad-campaign-list").scrollTo(0,0);
+  renderAds();
 }
-function bindAdFinder(){
-  if(bindAdFinder.done)return;
-  bindAdFinder.done=true;
-  for(const [id,key] of [["ad-search","adQuery"],["ad-campaign-filter","adCampaign"],["ad-set-filter","adSet"],["ad-sort","adSort"],["ad-status","adStatus"]]){
-    $(id)?.addEventListener(id==="ad-sort"||id==="ad-status"?"change":"input",e=>{state[key]=e.target.value;state.openAd=null;renderAds()});
-  }
-  $("ad-reset")?.addEventListener("click",()=>{Object.assign(state,{adQuery:"",adCampaign:"",adSet:"",adSort:"spend",adStatus:"all",openAd:null});renderAds()});
-  $("ad-status-refresh")?.addEventListener("click",()=>{state.adInventory=null;renderAds()});
+for(const [id,key] of [["ad-search","adQuery"],["ad-campaign-filter","adCampaign"],["ad-set-filter","adSet"],["ad-status","adStatus"]]){
+  $(id).oninput=e=>{
+    state[key]=e.target.value;
+    if(key==="adStatus"){desk.campaign=null;desk.set=null}
+    state.openAd=null;renderAds();
+  };
+}
+$("ax-filters").onclick=()=>{
+  const show=!$("ax-more").classList.toggle("hidden");
+  $("ax-filters").setAttribute("aria-expanded",String(show));
+};
+$("ax-rule").onchange=e=>{desk.rule=e.target.value;state.openAd=null;renderAds()};
+$("ax-columns").onchange=()=>{state.adSort="spend";desk.asc=false;renderAds()};
+$("ad-reset").onclick=()=>{resetAdDesk();renderAds()};
+$("ad-status-refresh").onclick=()=>{state.adInventory=null;renderAds()};
+function deskKey(row,level){
+  const key=campaignKey(row);
+  if(!level)return key;
+  const set=key+"|"+(row.adset_id||row.adset_name||"unspecified");
+  return level===1?set:set+"|"+(row.ad_id||row.ad_name||"unspecified");
+}
+function deskRate(row,key){
+  const denom={cpa:"purchases",roas:"spend",ctr:"impressions",cpm:"impressions",cpc:"clicks"}[key];
+  if(denom)return row[denom]?adRates(row)[key]:null;
+  return row[key];
+}
+function exportDesk(data){
+  const csv=data.map(row=>row.map(v=>{
+    const text=String(v??"");
+    return '"'+(typeof v==="string"&&/^\s*[=+@-]/.test(text)?"'":"")+text.replaceAll('"','""')+'"';
+  }).join(",")).join("\r\n");
+  const link=document.createElement("a");
+  link.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));
+  link.download="presela-"+["campaigns","ad-sets","ads"][desk.level]+"-"+storeToday()+".csv";
+  link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 }
 function campaignKey(a){
   const account=a.provider==="meta"?metaAccountKey(a.account_id):String(a.account_id||"");
@@ -1176,8 +1200,8 @@ function deltaHtml(delta,lowerBetter=false,neutral=false){
 }
 async function loadCampaignInventory(){
   const id=state.store?.id;
-  if(!id||state.adInventoryLoading)return;
-  if(state.adInventory?.store===id&&Date.now()-state.adInventory.at<300000)return;
+  if(!id||state.inventoryRequest===id)return;state.inventoryRequest=id;
+  
   state.adInventoryLoading=true;
   try{
     const result=await invokeMeta("campaignStatus");
@@ -1185,21 +1209,21 @@ async function loadCampaignInventory(){
     state.adInventory={store:id,at:Date.now(),rows:result.campaigns||[],failed:result.failed||[],checked:result.checked_at};
   }catch(e){
     if(state.store?.id===id)state.adInventory={store:id,at:Date.now(),rows:[],failed:["unavailable"]};
-  }finally{state.adInventoryLoading=false;if(state.store?.id===id)renderAds()}
+  }finally{if(state.inventoryRequest===id){state.inventoryRequest=null;state.adInventoryLoading=false;if(state.store?.id===id)renderAds()}}
 }
 function renderAds(){
   if(!$("ad-campaign-list"))return;
-  bindAdFinder();renderAdAccountPicker();
+  renderAdAccountPicker();
+  if(!$("page-ads").classList.contains("active"))return;
+  if(desk.store!==state.store?.id)resetAdDesk();
   const c=state.store?.currency||"USD";
   const providers=["all",...new Set((state.adComparisonRows||state.ads).filter(onlySelectedAccount).map(a=>a.provider||"other"))];
   if(!providers.includes(state.provider))state.provider="all";
   $("platform-filter").innerHTML=providers.map(p=>'<button data-provider="'+esc(p)+'" class="'+(state.provider===p?"active":"")+'">'+esc(p==="all"?"All":p.toUpperCase())+'</button>').join("");
-  $("platform-filter").querySelectorAll("button").forEach(b=>b.onclick=()=>{state.provider=b.dataset.provider;state.openAd=null;renderAds()});
-  for(const [id,key] of [["ad-search","adQuery"],["ad-campaign-filter","adCampaign"],["ad-set-filter","adSet"],["ad-sort","adSort"],["ad-status","adStatus"]]){
-    const el=$(id);if(el&&document.activeElement!==el)el.value=state[key]||(key==="adStatus"?"all":"");
-  }
+  $("platform-filter").querySelectorAll("button").forEach(b=>b.onclick=()=>{state.provider=b.dataset.provider;desk.campaign=null;desk.set=null;state.openAd=null;renderAds()});
   if(!state.adInventory||state.adInventory.store!==state.store?.id||Date.now()-state.adInventory.at>300000)loadCampaignInventory();
-  const inventory=state.adInventory?.store===state.store?.id?state.adInventory:null;
+  const inventory=state.adInventory?.store===state.store?.id&&Date.now()-state.adInventory.at<=300000?state.adInventory:null;
+  const shortDay=d=>new Date(d+"T12:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"UTC"});
   const latest=storeToday(),y=shiftDate(latest,-1),before=shiftDate(latest,-2);
   const compare=(state.adComparisonRows||[]).filter(campaignScope);
   const accountKeys=day=>new Set(compare.filter(x=>x.day===day).map(x=>x.provider+"|"+(x.provider==="meta"?metaAccountKey(x.account_id):x.account_id)));
@@ -1207,7 +1231,7 @@ function renderAds(){
   const sameCoverage=nowKeys.size===priorKeys.size&&[...nowKeys].every(key=>priorKeys.has(key));
   const dayNow=comparisonFor(compare,y),dayBefore=comparisonFor(compare,before);
   const format=(row,key)=>!row?"—":key==="roas"?(row.spend?(row.revenue/row.spend).toFixed(2)+"×":"—"):key==="cpa"?(row.purchases?money(row.spend/row.purchases,c):"—"):key==="purchases"?row.purchases.toLocaleString():money(row[key],c);
-  $("ad-morning-date").textContent=y+" vs "+before+" · completed days · selected account/platform";
+  $("ad-morning-date").textContent=shortDay(y)+" vs "+shortDay(before)+" · Account total";
   $("ad-morning").innerHTML=[["Reported ROAS","roas"],["CPA","cpa"],["Purchases","purchases"],["Spend","spend"],["Reported revenue","revenue"]].map(([label,key])=>'<div class="morning-tile"><span>'+label+'</span><b>'+format(dayNow,key)+'</b><div>'+deltaHtml(sameCoverage?rateDelta(dayNow,dayBefore,key):null,key==="cpa",key==="spend")+' <small>was '+format(dayBefore,key)+'</small></div></div>').join("");
   const alerts=[];
   if(!dayNow||!dayBefore)alerts.push("Comparison unavailable: one or both days have no imported rows.");
@@ -1218,47 +1242,107 @@ function renderAds(){
     if(cpa!=null&&cpa>=.15)alerts.push("CPA rose "+Math.round(cpa*100)+"%.");
     if(dayNow.spend>0&&dayNow.purchases===0)alerts.push("Yesterday had spend but no reported purchases.");
   }
-  const fresh=(state.integrations||[]).filter(x=>x.provider!=="shopify"&&x.provider!=="reign"&&x.status==="connected"&&(state.provider==="all"||x.provider===state.provider));
+  const fresh=(state.integrations||[]).filter(x=>providers.includes(x.provider)&&x.status==="connected"&&(state.provider==="all"||x.provider===state.provider));
   if(fresh.some(x=>!x.last_sync_at||Date.now()-Date.parse(x.last_sync_at)>45*60000))alerts.push("One or more ad sources are stale; verify data before changing budgets.");
-  $("ad-morning-alert").textContent=alerts.join(" ")||"No ROAS or CPA deterioration of 15% or more across comparable reported data.";
+  $("ad-morning-alert").textContent=alerts.join(" ");
   $("ad-morning-alert").className="ad-morning-alert "+(alerts.length?"warn":"");
+  const {level,campaign,set,rule}=desk;
+  const levels=["Campaigns","Ad sets","Ads"],names=["Campaign","Ad set","Ad"];
+  const match=(v,q)=>String(v||"").toLowerCase().includes(q.trim().toLowerCase());
+  const campaigns=new Map(),recent=new Set();
+  for(const r of inventory?.rows||[])if(campaignScope(r))campaigns.set(campaignKey(r),r);
+  for(const r of compare)if(r.day>=y&&n(r.spend)>0)recent.add(campaignKey(r));
   const groups=new Map();
-  const ensure=r=>{const key=campaignKey(r);if(!groups.has(key))groups.set(key,{key,provider:r.provider,account_id:r.account_id,campaign_id:r.campaign_id,campaign_name:r.campaign_name||"Uncategorized campaign",ads:[],status:"UNKNOWN",recent:false,comparison:[]});return groups.get(key)};
-  for(const row of (inventory?.rows||[]).filter(campaignScope)){const g=ensure(row);g.status=row.status||"UNKNOWN";g.campaign_name=row.campaign_name||g.campaign_name}
-  for(const row of compare){const g=groups.get(campaignKey(row));if(g){g.comparison.push(row);if(row.day>=y&&n(row.spend)>0)g.recent=true;}}
-  for(const ad of adAgg().filter(campaignScope)){const g=ensure(ad);g.ads.push(ad);}
-  for(const row of compare){const g=groups.get(campaignKey(row));if(g&&!g.comparison.includes(row)){g.comparison.push(row);if(row.day>=y&&n(row.spend)>0)g.recent=true;}}
-  const match=(value,q)=>!q||String(value||"").toLowerCase().includes(q.trim().toLowerCase());
-  const status=state.adStatus||"all";
-  let list=[...groups.values()].filter(g=>match(g.campaign_name,state.adCampaign)&&(!state.adSet||g.ads.some(a=>match(a.adset_name,state.adSet)))&&(status==="all"||status==="active"&&g.status==="ACTIVE"||status==="recent"&&g.recent||status==="inactive"&&g.status!=="UNKNOWN"&&g.status!=="ACTIVE"||status==="unknown"&&g.status==="UNKNOWN"));
-  list=list.map(g=>{const ads=g.ads.filter(a=>match(a.adset_name,state.adSet)&&adMatchesQuery(a,state.adQuery));return {...g,ads:sortAds(ads),...totalsForAds(ads),matches:!state.adQuery||match(g.campaign_name,state.adQuery)||ads.length>0}}).filter(g=>g.matches&&(!state.adSet||g.ads.length));
-  const rate=adRates;
-  list.sort((a,b)=>{if(state.adSort==="active")return Number(b.status==="ACTIVE")-Number(a.status==="ACTIVE")||b.spend-a.spend;
-    if(state.adSort==="drop")return (rateDelta(comparisonFor(a.comparison,y),comparisonFor(a.comparison,before),"roas")??Infinity)-(rateDelta(comparisonFor(b.comparison,y),comparisonFor(b.comparison,before),"roas")??Infinity)||b.spend-a.spend;
-    if(state.adSort==="cpa")return (a.purchases?rate(a).cpa:Infinity)-(b.purchases?rate(b).cpa:Infinity)||b.spend-a.spend;
-    if(state.adSort==="roas-desc")return rate(b).roas-rate(a).roas||b.spend-a.spend;
-    if(state.adSort==="roas-asc")return rate(a).roas-rate(b).roas||b.spend-a.spend;
-    if(state.adSort==="cpm-desc")return rate(b).cpm-rate(a).cpm;
-    if(state.adSort==="cpm-asc")return rate(a).cpm-rate(b).cpm;
-    if(state.adSort==="ctr")return rate(b).ctr-rate(a).ctr;
-    if(state.adSort==="cpc")return (a.clicks?rate(a).cpc:Infinity)-(b.clicks?rate(b).cpc:Infinity);
-    return Number(b.status==="ACTIVE")-Number(a.status==="ACTIVE")||b.spend-a.spend;
+  function include(row,activity){
+    const ck=campaignKey(row),live=campaigns.get(ck),status=live?.status||"UNKNOWN";
+    const title=live?.campaign_name||row.campaign_name||"Unnamed campaign";
+    if(campaign&&ck!==campaign.key||set&&deskKey(row,1)!==set.key)return;
+    if(state.adStatus==="active"&&status!=="ACTIVE"||state.adStatus==="paused"&&status!=="PAUSED"||
+       state.adStatus==="unknown"&&status!=="UNKNOWN"||state.adStatus==="recent"&&!recent.has(ck))return;
+    if(!match(title,state.adCampaign)||!match(row.adset_name,state.adSet))return;
+    if(state.adQuery&&!adMatchesQuery({...row,campaign_name:title},state.adQuery))return;
+    const key=deskKey(row,level);
+    if(!groups.has(key))groups.set(key,{key,title,status,name:[title,row.adset_name||"Unassigned ad set",row.ad_name||"Unnamed ad"][level],row,ads:[],days:[]});
+    if(activity)groups.get(key).ads.push(row);
+  }
+  if(!level&&!state.adSet)for(const row of campaigns.values())include(row,false);
+  for(const row of adAgg().filter(campaignScope))include(row,true);
+  for(const row of compare){
+    if(row.day!==y&&row.day!==before)continue;
+    const g=groups.get(deskKey(row,level));
+    if(!g||!match(row.adset_name,state.adSet)||state.adQuery&&!adMatchesQuery({...row,campaign_name:g.title},state.adQuery))continue;
+    g.days.push(row);
+  }
+  const enrich=g=>{
+    const d1=comparisonFor(g.days,y),d2=comparisonFor(g.days,before);
+    return {...g,...totalsForAds(g.ads),change:rateDelta(d1,d2,"roas"),costChange:rateDelta(d1,d2,"cpa")};
+  };
+  const rows=[...groups.values()].map(enrich).filter(r=>!rule||({
+    spending:r.spend>0,sales:r.purchases>0,empty:r.spend>0&&!r.purchases,drop:r.change<0,cpa:r.costChange>0
+  })[rule]);
+  const columns={name:names[level],status:level?"Campaign status":"Status",spend:"Spend",purchases:"Purchases",revenue:"Revenue",cpa:"CPA",roas:"ROAS",change:"ROAS Δ",costChange:"CPA Δ",ctr:"CTR",clicks:"Clicks",impressions:"Impressions",cpc:"CPC",cpm:"CPM"};
+  const view=$("ax-columns").value;
+  const keys=Object.keys(columns).filter(k=>view==="all"||(view==="traffic"?["name","status","spend","ctr","clicks","impressions","cpc","cpm"]:["name","status","spend","purchases","revenue","cpa","roas","change","costChange","ctr"]).includes(k));
+  rows.sort((a,b)=>{
+    const x=deskRate(a,state.adSort),z=deskRate(b,state.adSort);
+    if(x==null||z==null)return Number(x==null)-Number(z==null);
+    return (desk.asc?1:-1)*(typeof x==="string"?x.localeCompare(z):x-z)||a.name.localeCompare(b.name);
   });
-  const arr=list.flatMap(x=>x.ads);const total=totalsForAds(arr),r=adRates(total);
-  $("ad-result-count").textContent=list.length+" campaigns · "+arr.length+" ads · "+list.filter(x=>x.status==="ACTIVE").length+" confirmed active";
-  $("ad-status-note").textContent=inventory?.checked?("Meta status checked "+new Date(inventory.checked).toLocaleTimeString()+(inventory.failed.length?" · Some accounts unavailable":"")):state.adInventoryLoading?"Checking campaign status…":"Live status unavailable; recent spend is not proof of active status.";
-  $("ads-metrics").innerHTML=[metric("Spend",money(total.spend,c)),metric("Reported revenue",money(total.revenue,c)),metric("Purchases",total.purchases.toLocaleString()),metric("CPA",total.purchases?money(r.cpa,c):"—"),metric("Reported ROAS",total.spend?r.roas.toFixed(2)+"×":"—"),metric("CTR",total.impressions?pct(r.ctr):"—")].join("");
-  const open=arr.find(a=>a.key===state.openAd);
-  if(open){renderAdDetail(open,c);return}
+  const total=enrich({ads:rows.flatMap(r=>r.ads),days:rows.flatMap(r=>r.days)});
+  $("ax-levels").innerHTML=levels.map((v,i)=>'<button aria-pressed="'+(level===i)+'"><i class="fa-solid fa-'+["folder","layer-group","rectangle-ad"][i]+'"></i>'+v+'</button>').join("");
+  $("ax-levels").querySelectorAll("button").forEach((b,i)=>b.onclick=()=>setDeskLevel(i));
+  $("ax-path").innerHTML=[campaign,set].map((x,i)=>x?'<button data-back="'+i+'" title="Return to '+levels[i]+'">'+esc(x.name)+' ×</button>':"").join("");
+  $("ax-path").querySelectorAll("button").forEach(b=>b.onclick=()=>setDeskLevel(+b.dataset.back));
+  const count=[state.adCampaign,state.adSet,rule,state.provider==="all"?"":state.provider].filter(Boolean).length;
+  $("ax-filters").innerHTML='<i class="fa-solid fa-sliders"></i> Filters'+(count?" ("+count+")":"");
+  const waiting=state.adInventoryLoading,failed=!inventory?.checked||inventory.failed.length>0;
+  $("ad-status-note").textContent=waiting?"Checking Meta status…":failed?"Some campaign statuses unavailable":"Meta status · "+new Date(inventory.checked).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});
+  $("ad-status-refresh").disabled=!!waiting;
+  $("ad-result-count").textContent=rows.length+" "+(rows.length===1?names[level]:levels[level]).toLowerCase()+" · Platform reporting · Δ "+shortDay(y)+" vs "+shortDay(before);
+  const detail=level===2&&rows.find(r=>r.key===state.openAd);
+  $("ax-export").disabled=!rows.length||!!detail;
+  if(detail){renderAdDetail(detail.ads[0],c);return}
   $("ad-detail").classList.add("hidden");$("ads-ledger").classList.remove("hidden");
-  const expanded=new Set([...$("ad-campaign-list").querySelectorAll("details[open]")].map(x=>x.dataset.key));
-  $("ad-campaign-list").innerHTML=list.map(g=>{
-    const rr=adRates(g),change=rateDelta(comparisonFor(g.comparison,y),comparisonFor(g.comparison,before),"roas");
-    const statusLabel=g.status==="ACTIVE"?"Active":g.status==="UNKNOWN"?(g.recent?"Recent spend · unknown":"Unknown") : g.status.replace(/_/g," ").toLowerCase();
-    const cells=(x,rr)=>'<td>'+money(x.spend,c)+'</td><td>'+money(x.revenue,c)+'</td><td>'+x.purchases.toLocaleString()+'</td><td>'+(x.purchases?money(rr.cpa,c):"—")+'</td><td>'+(x.spend?rr.roas.toFixed(2)+"×":"—")+'</td><td>'+x.impressions.toLocaleString()+'</td><td>'+x.clicks.toLocaleString()+'</td><td>'+(x.impressions?pct(rr.ctr):"—")+'</td><td>'+(x.clicks?money(rr.cpc,c):"—")+'</td><td>'+(x.impressions?money(rr.cpm,c):"—")+'</td>';
-    return '<details class="campaign-panel" data-key="'+esc(g.key)+'" '+(expanded.has(g.key)?"open":"")+'><summary><div class="campaign-name"><span class="campaign-chevron">›</span><div><b>'+esc(g.campaign_name)+'</b><small>'+esc(g.provider.toUpperCase())+' · '+g.ads.length+' ads · '+esc(g.account_id)+'</small></div></div><span class="campaign-status '+(g.status==="ACTIVE"?"active":g.status==="UNKNOWN"?"unknown":"inactive")+'">'+esc(statusLabel)+'</span><div class="campaign-stat"><span>Spend</span><b>'+money(g.spend,c)+'</b></div><div class="campaign-stat"><span>Purchases</span><b>'+g.purchases.toLocaleString()+'</b></div><div class="campaign-stat"><span>CPA</span><b>'+(g.purchases?money(rr.cpa,c):"—")+'</b></div><div class="campaign-stat"><span>ROAS</span><b>'+(g.spend?rr.roas.toFixed(2)+"×":"—")+'</b></div><div class="campaign-stat"><span>Yesterday ROAS Δ</span>'+deltaHtml(change)+'</div></summary><div class="table-wrap"><table><thead><tr><th>Ad / ad set</th><th>Spend</th><th>Revenue</th><th>Purchases</th><th>CPA</th><th>ROAS</th><th>Impr.</th><th>Clicks</th><th>CTR</th><th>CPC</th><th>CPM</th></tr></thead><tbody>'+g.ads.map(x=>'<tr class="ad-row" data-ad-key="'+esc(x.key)+'"><td><div class="ad-cell">'+mediaTag(x.ad_id,bestCreativeUrl(assetFor(x)||{}),"ad-thumb")+'<div><b>'+esc(x.ad_name)+'</b><small>'+esc(x.adset_name)+'</small></div></div></td>'+cells(x,adRates(x))+'</tr>').join("")+'</tbody></table>'+(g.ads.length?"":'<p class="muted campaign-empty">No matching ad activity in this selected period.</p>')+'</div></details>';
-  }).join("")||'<div class="empty">No campaigns match these filters.</div>';
-  $("ad-campaign-list").querySelectorAll(".ad-row").forEach(row=>row.onclick=()=>{state.openAd=row.dataset.adKey;renderAds()});bindMediaFallbacks($("ad-campaign-list"));
+  const root=$("ad-campaign-list");
+  root.onclick=null;
+  if(!rows.length){
+    const checking=waiting&&["active","paused"].includes(state.adStatus);
+    const message=checking?"Checking campaign status…":failed&&["active","paused"].includes(state.adStatus)?"Campaign status unavailable. Retry or select All campaigns.":level?"No matching "+levels[level].toLowerCase()+" with reporting data in this period.":"No campaigns match these filters.";
+    root.innerHTML='<div class="ax-empty">'+message+(checking?'':' <button>View all campaigns</button>')+'</div>';
+    const b=root.querySelector("button");if(b)b.onclick=()=>{resetAdDesk();state.adStatus=$("ad-status").value="all";renderAds()};
+    return;
+  }
+  const value=(r,k)=>{
+    const v=deskRate(r,k);
+    if(v==null)return "—";
+    if(k==="change"||k==="costChange")return deltaHtml(v,k==="costChange");
+    if(k==="status")return '<span class="ax-state '+(v==="ACTIVE"?"on":"")+'">'+esc(v[0]+v.slice(1).toLowerCase().replaceAll("_"," "))+'</span>';
+    if(k==="roas")return '<strong>'+v.toFixed(2)+'×</strong>';
+    if(k==="ctr")return pct(v);
+    return ["impressions","clicks","purchases"].includes(k)?v.toLocaleString():money(v,c);
+  };
+  const heading=k=>'<th scope="col" aria-sort="'+(state.adSort===k?(desk.asc?"ascending":"descending"):"none")+'"><button data-sort="'+k+'">'+columns[k]+(state.adSort===k?(desk.asc?" ↑":" ↓"):"")+'</button></th>';
+  function label(r,i){
+    const sub=level===0?r.ads.length+" reporting ads":level===1?r.title:r.row.adset_name||r.title;
+    return '<button class="ax-name" data-row="'+i+'" title="'+esc(r.name+" · "+sub)+'"><span><strong>'+esc(r.name)+'</strong><small>'+esc(sub)+'</small></span><span aria-hidden="true">›</span></button>';
+  }
+  const cells=(r,i)=>keys.map(k=>'<td>'+(k==="name"?(r===total?"Total · "+rows.length:label(r,i)):r===total&&k==="status"?"":value(r,k))+'</td>').join("");
+  root.innerHTML='<table><thead><tr>'+keys.map(heading).join("")+'</tr></thead><tbody>'+rows.map((r,i)=>'<tr>'+cells(r,i)+'</tr>').join("")+'</tbody><tfoot><tr>'+cells(total)+'</tr></tfoot></table>';
+  root.onclick=e=>{
+    const b=e.target.closest("button");if(!b)return;
+    if(b.dataset.sort){
+      const k=b.dataset.sort;
+      desk.asc=state.adSort===k?!desk.asc:["name","status","change","cpa","cpc"].includes(k);
+      state.adSort=k;renderAds();root.querySelector('[data-sort="'+k+'"]').focus({preventScroll:true});
+    }else if(b.dataset.row!=null){
+      const r=rows[+b.dataset.row];
+      if(level===2){state.openAd=r.key;renderAds()}
+      else {desk[level?"set":"campaign"]={key:r.key,name:r.name};setDeskLevel(level+1)}
+    }
+  };
+  $("ax-export").onclick=()=>exportDesk([keys.map(k=>columns[k]),...rows.map(r=>keys.map(k=>{
+    const v=deskRate(r,k);return v!=null&&["change","costChange","ctr"].includes(k)?(100*v).toFixed(2)+"%":v;
+  }))]);
 }
 
 function renderOrders(c){

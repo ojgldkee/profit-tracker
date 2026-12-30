@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css"/>
   <link rel="stylesheet" href="./styles.css?v=27"/>
   <link rel="stylesheet" href="./type.css?v=50"/>
+  <link rel="stylesheet" href="./ads.css?v=1"/>
 </head>
 <body>
 <div id="toast"></div>
@@ -186,32 +187,38 @@
     </section>
 
     <section id="page-ads" class="page">
-      <article class="card ad morning-card">
-        <div class="card-head"><div><h2>Morning performance check</h2><p id="ad-morning-date" class="muted"></p></div><span class="ad-live-label">Daily comparison</span></div>
-        <div id="ad-morning" class="ad-morning-grid"></div>
-        <div id="ad-morning-alert" class="ad-morning-alert" role="status"></div>
-      </article>
-      <div class="toolbar ad-toolbar">
-        <div class="segmented" id="platform-filter"><button class="active" data-provider="all">All</button></div>
-        <label class="ad-account-control">Ad account<select id="ad-account-filter" aria-label="Choose advertising account"><option value="">Loading…</option></select></label>
-        <button class="secondary" data-jump="settings">+ Add ad source</button>
+      <div class="ax-pulse">
+        <div class="ax-caption"><strong>Yesterday</strong><span id="ad-morning-date"></span></div>
+        <div id="ad-morning"></div>
+        <div id="ad-morning-alert" role="status"></div>
       </div>
-      <div class="card ad-filter-card">
-        <div class="ad-filter-grid">
-          <div class="ad-filter-field"><label for="ad-search">Search all ads</label><div class="ad-search"><i class="fa-solid fa-magnifying-glass"></i><input id="ad-search" type="search" placeholder="Ad, creative or campaign…" autocomplete="off"></div></div>
-          <label class="ad-filter-field">Campaign<input id="ad-campaign-filter" type="search" placeholder="Search campaigns…" autocomplete="off"></label>
-          <label class="ad-filter-field">Ad set<input id="ad-set-filter" type="search" placeholder="Search ad sets…" autocomplete="off"></label>
-          <label class="ad-filter-field">Status<select id="ad-status"><option value="all">All statuses</option><option value="active">Confirmed active</option><option value="recent">Spent today or yesterday</option><option value="inactive">Non-active (confirmed)</option><option value="unknown">Status unknown</option></select></label>
-          <label class="ad-filter-field">Sort<select id="ad-sort"><option value="spend">Active first · spend</option><option value="active">Active first</option><option value="drop">Biggest ROAS drop</option><option value="cpa">CPA low to high</option><option value="roas-desc">ROAS high to low</option><option value="roas-asc">ROAS low to high</option><option value="cpm-desc">CPM high to low</option><option value="cpm-asc">CPM low to high</option><option value="ctr">CTR high to low</option><option value="cpc">CPC low to high</option></select></label>
+      <div class="ax-tools">
+        <label class="ax-search"><i class="fa-solid fa-magnifying-glass"></i><input id="ad-search" type="search" aria-label="Search campaigns, ad sets, ads or IDs" placeholder="Search campaigns, ad sets, ads or IDs…"></label>
+        <select id="ad-status" aria-label="Campaign status"><option value="active" selected>Active campaigns</option><option value="all">All campaigns</option><option value="paused">Paused campaigns</option><option value="recent">Recent spend · 2 days</option><option value="unknown">Status unknown</option></select>
+        <select id="ad-account-filter" aria-label="Ad account"></select>
+        <button id="ax-filters" aria-expanded="false" aria-controls="ax-more"><i class="fa-solid fa-sliders"></i> Filters</button>
+        <button id="ad-reset">Reset</button>
+      </div>
+      <div id="ax-more" class="ax-tools hidden">
+        <div id="platform-filter"></div>
+        <input type="search" id="ad-campaign-filter" placeholder="Campaign name" aria-label="Campaign name">
+        <input type="search" id="ad-set-filter" placeholder="Ad set name" aria-label="Ad set name">
+        <select id="ax-rule" aria-label="Performance filter"><option value="">Any performance</option><option value="spending">Has spend</option><option value="sales">Has purchases</option><option value="empty">Spend without purchases</option><option value="drop">ROAS down yesterday</option><option value="cpa">CPA up yesterday</option></select>
+        <button data-jump="settings">Add source</button>
+      </div>
+      <div class="ax-sheet">
+        <div class="ax-bar">
+          <div id="ax-levels" role="group" aria-label="Reporting level"></div>
+          <div class="ax-actions">
+            <select id="ax-columns" aria-label="Table columns"><option value="performance">Performance</option><option value="traffic">Traffic</option><option value="all">All columns</option></select>
+            <button id="ax-export" title="Export filtered table as CSV" aria-label="Export CSV"><i class="fa-solid fa-download"></i> CSV</button>
+          </div>
         </div>
-        <div class="ad-filter-footer"><p id="ad-result-count"></p><button class="secondary" id="ad-reset" type="button">Clear filters</button></div>
-      </div>
-      <div class="metric-grid" id="ads-metrics"></div>
-      <article class="card campaign-card">
-        <div class="card-head"><div><h2>Campaigns</h2><p id="ad-status-note" class="muted"></p></div><button class="secondary" id="ad-status-refresh" type="button">Refresh status</button></div>
+        <div id="ax-path"></div>
         <div id="ad-detail" class="hidden"></div>
-        <div id="ads-ledger"><div id="ad-campaign-list"></div><p class="muted campaign-foot">Expand any campaign to view individual ads. Platform-reported revenue and ROAS are not store profit.</p></div>
-      </article>
+        <div id="ads-ledger"><div id="ad-campaign-list" tabindex="0" role="region" aria-label="Performance table"></div></div>
+        <div class="ax-foot"><span id="ad-result-count" aria-live="polite"></span><span id="ad-status-note"></span><button id="ad-status-refresh">Refresh status</button></div>
+      </div>
     </section>
 
     <section id="page-creatives" class="page">
@@ -618,7 +625,7 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"></script>
-<script src="./app.js?v=41"></script>
+<script src="./app.js?v=42"></script>
 <script src="./expenses.js?v=42"></script>
 <script src="./economics.js?v=35"></script>
 <script src="./truth.js?v=48"></script>
