@@ -528,7 +528,7 @@ $("gallery-search").oninput=()=>renderCreatives(state.store?.currency||"USD");
 function creativeSrc(adId){
   const id=String(adId||"");
   if(!/^\d{5,25}$/.test(id))return "";
-  return SUPABASE_URL+"/storage/v1/object/public/media/"+id+".jpg";
+  return SUPABASE_URL+"/storage/v1/object/public/media/"+id+".jpg?v=2";
 }
 function creativeBackup(adId){
   const id=String(adId||"");

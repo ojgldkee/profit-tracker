@@ -7,14 +7,13 @@
 #creative-metrics strong,.mc-kpis b{display:block;color:#eff5ff;font-variant-numeric:tabular-nums;margin-top:4px}
 #creative-metrics strong{font-size:21px}
 #creative-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,285px),1fr));align-items:stretch}
-#creative-grid .mc-card,.mc-dialog,.mc-open{color:#f2f7ff;background:#111824;border:1px solid #283548;overflow:hidden;border-radius:11px;padding:0;text-align:left;cursor:pointer;min-width:0;height:auto}
+#creative-grid .mc-card,.mc-open{color:#f2f7ff;background:#111824;border:1px solid #283548;overflow:hidden;border-radius:11px;padding:0;text-align:left;cursor:pointer;min-width:0;height:auto}
+.mc-dialog{overflow:visible}
 #creative-grid .mc-card{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:0;white-space:normal}
 #creative-grid .mc-card:hover,.mc-open:hover{border-color:#6eaaff;box-shadow:0 0 0 1px #528fea}
 .mc-thumb,.mc-stage{position:relative;display:grid;place-items:center;background:#070b11;color:#a9c4e9}
-.mc-thumb{aspect-ratio:4/3;width:100%;overflow:hidden}
-.mc-thumb img,.mc-stage img,.mc-stage video,.mc-stage iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
-.mc-thumb img{object-fit:cover}
-.mc-stage img,.mc-stage video{object-fit:contain;background:#0c121b}
+.mc-thumb{aspect-ratio:auto;width:100%;height:auto;overflow:visible}
+.mc-thumb img,.mc-stage img,.mc-stage video,.mc-stage iframe{position:static;inset:auto;display:block;width:100%;height:auto;max-height:none;object-fit:contain;border:0;background:#0c121b}
 .mc-play{position:absolute;bottom:10px;left:10px;background:#060a12c9;border:1px solid #ffffff73;padding:7px 10px;border-radius:50%;color:white}
 .mc-info{display:flex;flex-direction:column;gap:6px;padding:14px;flex:1;overflow-wrap:anywhere}
 .mc-info strong{font-size:15px}
@@ -23,23 +22,24 @@
 .mc-kpis span{font-size:11px;font-weight:400}
 .mc-kpis b{font-size:13px}
 body .mc-open,#page-ads .mc-open{display:inline-block;vertical-align:middle;width:48px;height:44px;font-size:10px;padding:0;border-radius:6px;margin-right:9px;white-space:normal}
-.mc-open .mc-thumb{height:100%;aspect-ratio:auto;text-align:center}
+.mc-open .mc-thumb{height:100%;overflow:hidden}
+.mc-open .mc-thumb img{height:100%;width:100%;object-fit:contain}
 .mc-open .mc-play{bottom:0;left:0;padding:1px 3px}
 #page-ads td .mc-open+.ax-name{display:inline-flex;width:calc(100% - 60px);vertical-align:middle}
 #page-ads .ad-detail-media .mc-open{width:100%;height:100%;min-height:190px;font-size:15px}
 .mc-mobile{padding:10px;border-bottom:1px solid #253048}
-.mc-dialog{margin:auto;width:min(975px,96vw);max-width:96vw;max-height:93dvh;overflow:auto;cursor:auto;box-shadow:0 20px 100px #0009}
+.mc-dialog{margin:auto;width:min(980px,96vw);max-width:96vw;max-height:96dvh;overflow:auto;cursor:auto;box-shadow:0 20px 100px #0009}
 .mc-dialog::backdrop{background:#030710d9;backdrop-filter:blur(5px)}
 .mc-title{padding:10px 16px;flex-wrap:nowrap;position:sticky;top:0;background:#141e2c;z-index:2;overflow-wrap:anywhere}
 .mc-title button,.mc-options button{padding:7px 11px;border-radius:6px;background:#22344d;border:1px solid #395274;color:#e3efff}
 .mc-title button{font-size:21px}
-.mc-layout{grid-template-columns:1.55fr 1fr;gap:0}
-.mc-stage{height:74dvh;text-align:center}
-.mc-side{padding:20px;overflow:auto;max-height:74dvh;overflow-wrap:anywhere;font-size:14px}
+.mc-layout{grid-template-columns:1.55fr 1fr;gap:0;align-items:start}
+.mc-stage{height:auto;min-height:0;max-height:none;overflow:visible;text-align:center}
+.mc-side{padding:20px;overflow:visible;max-height:none;overflow-wrap:anywhere;font-size:14px}
 .mc-side p{white-space:pre-wrap;line-height:1.55;color:#d9e3ef}
 .mc-side h3{margin:16px 0 7px}
 .mc-numbers{line-height:2;border-block:1px solid #2e3a4f;padding:10px 0;display:flow-root}
 .mc-numbers b{float:right}
 .mc-options{margin:14px 0;justify-content:start;gap:6px}
 .mc-side a{color:#8ac2ff}
-@media(max-width:720px){.mc-layout{grid-template-columns:1fr}.mc-stage{height:53dvh}.mc-side{max-height:none}.mc-head input{width:100%}}
+@media(max-width:720px){.mc-layout{grid-template-columns:1fr}.mc-stage{height:auto}.mc-side{max-height:none}.mc-head input{width:100%}}
