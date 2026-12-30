@@ -21,15 +21,16 @@
   loadData=async function(){
     await prior();
     const id=state.store?.id;if(!id)return;
-    const [orders,suppliers,bills,subs,alerts]=await Promise.all([
+    const [orders,suppliers,bills,subs,alerts,disputelySync]=await Promise.all([
       pages("analytics_orders","id,order_name,created_at,currency,customer_id,is_new_customer,is_test,financial_status,net_revenue,cogs,payment_fees,fulfillment_cost,variable_costs","id",id),
       pages("supplier_purchases","id,order_name,product_title,units,amount,status,purchased_on","id",id),
       pages("expenses","id,day,label,category,amount,notes","id",id),
       pages("reign_subscriptions","id,reign_id,status,price_cents,currency,next_billing_at","id",id),
-      pages("dispute_alerts","id,order_id,expense_id,network,customer_name,refund_date,refund_amount,fee_amount,status,external_alert_id","id",id)
+      pages("dispute_alerts","id,order_id,expense_id,network,customer_name,refund_date,refund_amount,fee_amount,status,external_alert_id,alert_date,alert_amount,alert_currency,provider_status,duplicate_of,match_evidence,last_seen_at","id",id),
+      pages("disputely_sync_state","store_id,last_attempt_at,last_success_at,last_error,alerts_count","store_id",id)
     ]);
     if(state.store?.id!==id)return;
-    state.planning={orders:orders.rows,suppliers:suppliers.rows,bills:bills.rows,subs:subs.rows,alerts:alerts.rows,errors:[orders.error,suppliers.error,bills.error,subs.error,alerts.error].filter(Boolean)};
+    state.planning={orders:orders.rows,suppliers:suppliers.rows,bills:bills.rows,subs:subs.rows,alerts:alerts.rows,disputelySync:disputelySync.rows[0]||null,errors:[orders.error,suppliers.error,bills.error,subs.error,alerts.error,disputelySync.error].filter(Boolean)};
   };
   function planSupplier(orders,suppliers){
     const active=new Map(orders.filter(o=>eligible(o)&&n(o.net_revenue)>0).map(o=>[norm(o.order_name),o]));
@@ -123,30 +124,45 @@
     get("planning-forecast-metrics").innerHTML=[tile("Scheduled active",String(sumBy(forecast,x=>x.count)),"Next bill tomorrow through "+last),tile("Expected collections",m(expected),Math.round(ratePct*100)+"% scenario"),tile("Upcoming bills",m(billed),"Recorded upcoming expenses"),tile("Estimated reserve",configured?m(sumBy(forecast,x=>x.res)):"Unknown","Assumed KURV processor"),tile("30-day cash change",configured?m(cume):"Incomplete","After projected ads, fees, reserve, bills and suppliers"),tile("Projected ending cash",opening===null||!configured?"—":m(opening+cume),"Only if starting available cash supplied")].join("");
     get("planning-forecast-note").textContent=next+" – "+last+". "+overdue.length+" active bills dated today or earlier ("+m(sumBy(overdue,amtPrice))+") and "+salvage.length+" salvage schedules ("+m(sumBy(salvage,amtPrice))+") excluded from base case. "+(configured?"KURV scenario: "+(pr*100).toFixed(2)+"% + "+m(flat)+" per success, "+(rr*100)+"% held. ":"No complete fee/reserve configuration; cash result is incomplete. ")+"Only the next scheduled bill is counted once per active subscription; no later projected cycles. No new sales assumed.";
     get("planning-forecast").innerHTML=forecast.map(x=>row([x.d,x.count,m(x.g),configured?m(x.fee):"—",configured?m(x.res):"—",m(x.expenses),m(x.supplier),m(x.ads),configured?m(x.change):"—",configured?m(x.cume):"—"])).join("");
-    const known=(state.planning.alerts||[]).filter(x=>x.refund_date>=start&&x.refund_date<=end);
-    const alertBills=bills.filter(x=>x.day>=start&&x.day<=end&&x.category==="dispute_alert");
-    const feeById=new Map(bills.map(b=>[b.id,b]));
-    const orderNames=new Map(orders.map(o=>[o.id,o.order_name]));
-    const confirmed=known.filter(x=>x.status==="confirmed_refund");
+    const allTime=get("planning-dispute-range")?.value!=="range";
+    const alertDay=a=>a.alert_date||a.refund_date||"";
+    const known=(state.planning.alerts||[]).filter(x=>allTime||(alertDay(x)>=start&&alertDay(x)<=end)).sort((a,b)=>alertDay(b).localeCompare(alertDay(a)));
+    const alertBills=bills.filter(x=>x.category==="dispute_alert"&&(allTime||(x.day>=start&&x.day<=end)));
+    const feeById=new Map(bills.map(b=>[b.id,b])),orderNames=new Map(orders.map(o=>[o.id,o.order_name]));
+    const confirmed=known.filter(x=>x.status==="confirmed_refund"),duplicates=known.filter(x=>x.status==="duplicate"),review=known.filter(x=>x.status==="needs_review");
     const refundsByOrder=new Map();
-    for(const a of confirmed)refundsByOrder.set(a.order_id,Math.max(refundsByOrder.get(a.order_id)||0,n(a.refund_amount)));
-    get("planning-dispute-metrics").innerHTML=[tile("Confirmed alerts",String(confirmed.length),"Orders linked manually or by verified source"),tile("Alert fees booked",m(sumBy(alertBills,x=>n(x.amount))),"Already included in expenses"),tile("Linked refunds",m(sumBy([...refundsByOrder.values()],x=>x)),"Already reflected in net revenue"),tile("Needs review",String(known.filter(x=>x.status==="needs_review").length),"No automatic deduction")].join("");
-    const entries=known.map(a=>row([a.refund_date||"—",orderNames.get(a.order_id)||"Unmatched",a.customer_name||"—",a.network||"—",m(n(a.refund_amount)),feeById.has(a.expense_id)?m(n(feeById.get(a.expense_id).amount)):"Not booked",a.status==="confirmed_refund"?"Refund confirmed":a.status.replaceAll("_"," ")]));
-    const linkedIds=new Set(known.map(a=>a.expense_id));
-    for(const b of alertBills.filter(b=>!linkedIds.has(b.id)))entries.push(row([b.day,"Unmatched",b.label,"—","—",m(n(b.amount)),"Fee recorded"]));
-    get("planning-disputes").innerHTML=entries.join("")||empty(7,"No confirmed alerts in this date range.");
+    for(const a of confirmed)if(a.order_id)refundsByOrder.set(a.order_id,Math.max(refundsByOrder.get(a.order_id)||0,n(a.refund_amount)));
+    get("planning-dispute-metrics").innerHTML=[tile("Alerts",String(known.length),confirmed.length+" confirmed refunds · "+duplicates.length+" same-payment alerts"),tile("Alert fees booked",m(sumBy(alertBills,x=>n(x.amount))),"Already included in expenses"),tile("Linked refunds",m(sumBy([...refundsByOrder.values()],x=>x)),"Already reflected in net revenue"),tile("Needs review",String(review.length+duplicates.length),duplicates.length+" same-payment alerts · verify any separate fees")].join("");
+    const entries=known.map(a=>{
+      const status=a.status==="confirmed_refund"?"Refund confirmed":a.status==="duplicate"?"Same payment · fee unverified":"Needs review";
+      const alertAmount=a.alert_amount==null?"—":money(n(a.alert_amount),a.alert_currency||c);
+      return row([alertDay(a)||"—",orderNames.get(a.order_id)||"Unmatched",a.customer_name||"—",a.network||"—",alertAmount,a.status==="confirmed_refund"?m(n(a.refund_amount)):"—",feeById.has(a.expense_id)?m(n(feeById.get(a.expense_id).amount)):"Not booked",(a.provider_status?a.provider_status.replaceAll("_"," ")+" · ":"")+status,a.match_evidence||"Manually recorded"]);
+    });
+    const linkedIds=new Set((state.planning.alerts||[]).map(a=>a.expense_id));
+    for(const b of alertBills.filter(b=>!linkedIds.has(b.id)))entries.push(row([b.day,"Unmatched",b.label,"—","—","—",m(n(b.amount)),"Fee recorded","No linked alert"]));
+    get("planning-disputes").innerHTML=entries.join("")||empty(9,"No alerts in this date range.");
+    const sync=state.planning.disputelySync,lastSync=sync?.last_success_at;
+    get("planning-dispute-status").textContent=sync?.last_error?"Sync error · "+sync.last_error+(lastSync?" · last successful "+new Date(lastSync).toLocaleString():""):lastSync?"Connected · last successful sync "+new Date(lastSync).toLocaleString()+" · "+sync.alerts_count+" alerts returned"+(Date.now()-Date.parse(lastSync)>15*60000?" · data may be stale":""):"No successful sync recorded";
+    get("planning-dispute-sync").disabled=state.store.name!=="Presela"||disputeBusy;
   }
+  let disputeBusy=false;
+  get("planning-dispute-range")?.addEventListener("change",renderPlanning);
+  get("planning-dispute-sync")?.addEventListener("click",async()=>{
+    if(disputeBusy||!state.session?.access_token||!state.store)return;
+    disputeBusy=true;get("planning-dispute-sync").disabled=true;
+    try{const response=await fetch(SUPABASE_URL+"/functions/v1/profit-disputely",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+state.session.access_token,apikey:SUPABASE_KEY},body:JSON.stringify({action:"sync",store_id:state.store.id})});const data=await response.json();if(!response.ok)throw new Error(data.error||"Sync failed");toast("Disputely synced · "+data.imported+" alerts");await loadData();render();}catch(e){toast(e.message||"Disputely sync failed","bad");}finally{disputeBusy=false;renderPlanning();}
+  });
   ["planning-rate","planning-ads","planning-buffer","planning-opening"].forEach(id=>get(id)?.addEventListener("input",renderPlanning));
   const oldOrders=renderOrders;
   renderOrders=function(c){
     oldOrders(c);
     const byOrder=new Map();
-    for(const a of state.planning?.alerts||[])if(a.status==="confirmed_refund")byOrder.set(a.order_id,a);
+    for(const a of state.planning?.alerts||[])if(a.order_id){const group=byOrder.get(a.order_id)||[];group.push(a);byOrder.set(a.order_id,group);}
     for(const tr of get("orders-body")?.querySelectorAll("tr")||[]){
       const label=tr.querySelector("td b")?.textContent;
       const o=(state.orders||[]).find(x=>x.order_name===label);
-      const a=o&&byOrder.get(o.id);
-      if(a){const badge=document.createElement("small");badge.style.color="#e7bd77";badge.textContent="Disputely · "+a.network+" · "+money(n(a.fee_amount),c)+" fee";tr.firstElementChild.append(badge);}
+      const group=o&&byOrder.get(o.id);
+      if(group?.length){const badge=document.createElement("small");badge.style.color="#e7bd77";badge.textContent="Disputely · "+group.length+" alert"+(group.length===1?"":"s")+" · "+money(sumBy(group,a=>a.expense_id?n(a.fee_amount):0),c)+" recorded fee";tr.firstElementChild.append(badge);}
     }
   };
   const oldRender=render;render=function(){oldRender();renderPlanning()};

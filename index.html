@@ -302,10 +302,9 @@
         <div class="table-wrap"><table><thead><tr><th>Date</th><th>Active scheduled</th><th>Expected gross</th><th>Est. fee</th><th>Est. reserve</th><th>Bills</th><th>Supplier</th><th>Ads</th><th>Net cash change</th><th>Cumulative change</th></tr></thead><tbody id="planning-forecast"></tbody></table></div>
         <p class="muted">Planning scenario, not guaranteed deposits. Assumes projected successful payments use the configured KURV rate and settle the same day; actual payout timing, other processors, disputed funds, reserve releases and future product sales are not included. Supplier estimates allocated to day one for caution.</p>
       </article>
-      <article class="card"><div class="card-head"><div><p class="kicker">DISPUTE COSTS · CONFIRMED ONLY</p><h2>Alerts and refunds</h2></div></div><div id="planning-dispute-metrics" class="metric-grid"></div>
-        <p class="muted">Disputely API not connected. This ledger shows confirmed linked alerts and separately booked fees. Refunds already recorded by Shopify are reconciled without a second deduction. Possible duplicates remain under review.</p>
-        <div class="table-wrap"><table><thead><tr><th>Refund date</th><th>Order</th><th>Customer</th><th>Network</th><th>Refund</th><th>Fee booked</th><th>Status</th></tr></thead><tbody id="planning-disputes"></tbody></table></div>
-        <p class="muted"><a href="https://www.disputely.com/integrations" target="_blank" rel="noopener noreferrer">Disputely integrations</a> · Request a merchant API/webhook event schema and charge-level billing export from support@disputely.com.</p>
+      <article class="card"><div class="card-head"><div><p class="kicker">DISPUTELY · READ-ONLY SYNC</p><h2>Alerts and refunds</h2><small id="planning-dispute-status" class="muted" aria-live="polite">Loading sync status…</small></div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><select id="planning-dispute-range" aria-label="Alert date range"><option value="all">All alerts</option><option value="range">Selected date range</option></select><button id="planning-dispute-sync" type="button" class="secondary">Sync alerts</button></div></div><div id="planning-dispute-metrics" class="metric-grid"></div>
+        <p class="muted">Syncs every 5 minutes for Presela. Alerts with the same payment reference stay separate but cannot add another refund. Fees are booked only when verified. An alert status alone does not prove a refund.</p>
+        <div class="table-wrap"><table><thead><tr><th>Alert date</th><th>Order</th><th>Customer</th><th>Network</th><th>Alert amount</th><th>Refund recorded</th><th>Fee booked</th><th>Status</th><th>Match evidence</th></tr></thead><tbody id="planning-disputes"></tbody></table></div>
       </article>
     </section>
     <section id="page-orders" class="page">
@@ -632,6 +631,6 @@
 <script src="./vip.js?v=2"></script>
 <script src="./truth.js?v=52"></script>
 <script src="./payments.js?v=2"></script>
-<script src="./planning.js?v=3"></script>
+<script src="./planning.js?v=4"></script>
 </body>
 </html>
