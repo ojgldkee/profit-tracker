@@ -1001,12 +1001,14 @@
       box.innerHTML='<p class="muted">No Meta campaign spent on the latest day, so there is nothing to project.</p>';
       return;
     }
-    box.innerHTML='<div class="table-wrap"><table><thead><tr><th>Campaign still on</th><th>Daily budget</th><th>Meta low</th><th>Meta high</th></tr></thead><tbody>'
+    box.innerHTML='<div class="project-hero"><span>Projected Meta today</span><b>'+dollars(projection.low,c)+"–"+dollars(projection.high,c)+'</b><small>'
+      +projection.count+" campaign"+(projection.count===1?"":"s")+" still on · about "+dollars(projection.budget,c)+" if they hit the budgets. On a $50 budget Meta says about $47.50 to $87.50.</small></div>"
+      +'<div class="table-wrap"><table><thead><tr><th>Campaign still on</th><th>Daily budget</th><th>Meta low</th><th>Meta high</th></tr></thead><tbody>'
       +projection.campaigns.map(row=>{
         const how=row.source==="name"?"in the name":"guessed from the last week";
         return '<tr><td><b>'+esc(row.name)+'</b></td><td>'+money(row.budget,c)+'<small>'+how+'</small></td><td>'+money(row.low,c)+'</td><td>'+money(row.high,c)+'</td></tr>';
       }).join("")
-      +'</tbody></table></div><p class="muted">Together that is '+dollars(projection.low,c)+"–"+dollars(projection.high,c)+' today, about '+dollars(projection.budget,c)+' on an average day. Last spend day '+esc(projection.asOf)+'.</p>';
+      +'</tbody></table></div>';
   }
 
   function paintOffCampaigns(){
