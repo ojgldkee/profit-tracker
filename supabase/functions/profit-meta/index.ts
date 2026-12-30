@@ -182,6 +182,33 @@ Deno.serve(async (req) => {
     if (!store) return json({ error: "Store not found" }, 404);
   }
 
+  if (action === "campaignStatus") {
+    // Authenticated owner has already been verified above. No tokens leave the server.
+    const {data: creds,error}=await admin.from("integration_credentials").select("external_account_id,access_token,metadata").eq("store_id",store.id).eq("provider","meta").eq("status","connected");
+    if(error) return json({error:"Unable to load connected accounts"},500);
+    const campaigns:any[]=[]; const failed:string[]=[];
+    await Promise.all((creds||[]).map(async (cred:any)=>{
+      const account=normalizeAccount(cred.external_account_id);
+      if(!/^act_\d+$/.test(account)||!cred.access_token){failed.push(account||"unknown");return;}
+      try{
+        const version=String(cred.metadata?.api_version||"v23.0");
+        if(!/^v\d+\.\d+$/.test(version))throw new Error("Invalid API version");
+        let next="https://graph.facebook.com/"+version+"/"+account+"/campaigns?fields=id,name,effective_status&limit=250";
+        const seen=new Set<string>(); const found:any[]=[];
+        while(next){
+          const u=new URL(next); if(u.origin!=="https://graph.facebook.com"||seen.has(next))throw new Error("Invalid pagination");
+          seen.add(next);
+          const res=await fetch(next,{headers:{Authorization:"Bearer "+cred.access_token},signal:AbortSignal.timeout(12000)});
+          const body=await res.json(); if(!res.ok||body.error||!Array.isArray(body.data))throw new Error("Campaign status unavailable");
+          for(const c of body.data)if(c.id)found.push({provider:"meta",account_id:account,campaign_id:String(c.id),campaign_name:String(c.name||"Unnamed campaign"),status:String(c.effective_status||"UNKNOWN")});
+          next=String(body.paging?.next||"");
+        }
+        campaigns.push(...found);
+      }catch(_e){failed.push(account)}
+    }));
+    return json({campaigns,failed,checked_at:new Date().toISOString()});
+  }
+
   if (action === "previewMetaAccounts") {
     const access = String(body.access_token || "").trim();
     if (!access) return json({ error: "Meta access token is required" }, 400);

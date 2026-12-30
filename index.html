@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#090b0f"/>
   <title>Profit Tracker</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css"/>
-  <link rel="stylesheet" href="./styles.css?v=26"/>
+  <link rel="stylesheet" href="./styles.css?v=27"/>
   <link rel="stylesheet" href="./type.css?v=50"/>
 </head>
 <body>
@@ -186,36 +186,31 @@
     </section>
 
     <section id="page-ads" class="page">
-      <div class="toolbar">
+      <article class="card ad morning-card">
+        <div class="card-head"><div><h2>Morning performance check</h2><p id="ad-morning-date" class="muted"></p></div><span class="ad-live-label">Daily comparison</span></div>
+        <div id="ad-morning" class="ad-morning-grid"></div>
+        <div id="ad-morning-alert" class="ad-morning-alert" role="status"></div>
+      </article>
+      <div class="toolbar ad-toolbar">
         <div class="segmented" id="platform-filter"><button class="active" data-provider="all">All</button></div>
-        <label class="ad-account-control">Ad account
-          <select id="ad-account-filter" aria-label="Choose one advertising account"><option value="">Loading ad accounts…</option></select>
-        </label>
+        <label class="ad-account-control">Ad account<select id="ad-account-filter" aria-label="Choose advertising account"><option value="">Loading…</option></select></label>
         <button class="secondary" data-jump="settings">+ Add ad source</button>
       </div>
-      <div class="ad-finder">
-        <label class="ad-search">
-          <i class="fa-solid fa-magnifying-glass"></i>
-          <input id="ad-search" type="search" placeholder="Describe what you're looking for" autocomplete="off">
-        </label>
-        <select id="ad-campaign-filter" aria-label="Campaign"><option value="">All campaigns</option></select>
-        <select id="ad-set-filter" aria-label="Ad set"><option value="">All ad sets</option></select>
-        <select id="ad-sort" aria-label="Sort ads">
-          <option value="spend">Spend high to low</option>
-          <option value="cpm-desc">CPM high to low</option>
-          <option value="cpm-asc">CPM low to high</option>
-          <option value="ctr">CTR high to low</option>
-          <option value="cpc">CPC low to high</option>
-          <option value="roas-desc">ROAS high to low</option>
-          <option value="roas-asc">ROAS low to high</option>
-        </select>
-        <p id="ad-result-count" class="ad-result-count"></p>
+      <div class="card ad-filter-card">
+        <div class="ad-filter-grid">
+          <div class="ad-filter-field"><label for="ad-search">Search all ads</label><div class="ad-search"><i class="fa-solid fa-magnifying-glass"></i><input id="ad-search" type="search" placeholder="Ad, creative or campaign…" autocomplete="off"></div></div>
+          <label class="ad-filter-field">Campaign<input id="ad-campaign-filter" type="search" placeholder="Search campaigns…" autocomplete="off"></label>
+          <label class="ad-filter-field">Ad set<input id="ad-set-filter" type="search" placeholder="Search ad sets…" autocomplete="off"></label>
+          <label class="ad-filter-field">Status<select id="ad-status"><option value="all">All statuses</option><option value="active">Confirmed active</option><option value="recent">Spent today or yesterday</option><option value="inactive">Non-active (confirmed)</option><option value="unknown">Status unknown</option></select></label>
+          <label class="ad-filter-field">Sort<select id="ad-sort"><option value="spend">Active first · spend</option><option value="active">Active first</option><option value="drop">Biggest ROAS drop</option><option value="cpa">CPA low to high</option><option value="roas-desc">ROAS high to low</option><option value="roas-asc">ROAS low to high</option><option value="cpm-desc">CPM high to low</option><option value="cpm-asc">CPM low to high</option><option value="ctr">CTR high to low</option><option value="cpc">CPC low to high</option></select></label>
+        </div>
+        <div class="ad-filter-footer"><p id="ad-result-count"></p><button class="secondary" id="ad-reset" type="button">Clear filters</button></div>
       </div>
       <div class="metric-grid" id="ads-metrics"></div>
-      <article class="card">
-        <div class="card-head"><div><p class="kicker">MULTI-PLATFORM LEDGER</p><h2>Campaign & creative performance</h2></div><small class="muted">Reported attribution is shown separately from store profit.</small></div>
+      <article class="card campaign-card">
+        <div class="card-head"><div><h2>Campaigns</h2><p id="ad-status-note" class="muted"></p></div><button class="secondary" id="ad-status-refresh" type="button">Refresh status</button></div>
         <div id="ad-detail" class="hidden"></div>
-        <div class="table-wrap" id="ads-ledger"><table><thead><tr><th>Ad</th><th>Campaign</th><th>Spend</th><th>Impr.</th><th>Clicks</th><th>CTR</th><th>CPC</th><th>CPM</th><th>CPA</th><th>ROAS</th></tr></thead><tbody id="ads-body"></tbody></table></div>
+        <div id="ads-ledger"><div id="ad-campaign-list"></div><p class="muted campaign-foot">Expand any campaign to view individual ads. Platform-reported revenue and ROAS are not store profit.</p></div>
       </article>
     </section>
 
@@ -623,7 +618,7 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"></script>
-<script src="./app.js?v=40"></script>
+<script src="./app.js?v=41"></script>
 <script src="./expenses.js?v=42"></script>
 <script src="./economics.js?v=35"></script>
 <script src="./truth.js?v=48"></script>
