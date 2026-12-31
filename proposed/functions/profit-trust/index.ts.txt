@@ -1,0 +1,85 @@
+// NOT DEPLOYED. Written for review. Read-only: it asks Shopify and Facebook for day totals and returns them.
+// It writes nothing to the database and changes nothing in Shopify or Facebook.
+// Request:  POST {store_id, start:"YYYY-MM-DD", end:"YYYY-MM-DD"}  with the signed-in user's token.
+// Response: {days: {"YYYY-MM-DD": {shopify_orders, shopify_sales, shopify_refunds, facebook_spend}}, checked_at}
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "npm:@supabase/supabase-js@2.118.0";
+const cors = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
+const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {status, headers: cors});
+const num = (v: unknown) => Number(v || 0);
+const dayIn = (iso: string, tz: string) => new Intl.DateTimeFormat("en-CA", {timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit"}).format(new Date(iso));
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", {headers: cors});
+  if (req.method !== "POST") return json({error: "POST required"}, 405);
+  const auth = req.headers.get("Authorization") || "";
+  const token = auth.replace(/^Bearer\s+/i, "");
+  if (!token) return json({error: "Not authenticated"}, 401);
+  const url = Deno.env.get("SUPABASE_URL") || "", anon = Deno.env.get("SUPABASE_ANON_KEY") || "", service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  const admin = createClient(url, service, {auth: {persistSession: false}});
+  const userClient = createClient(url, anon, {global: {headers: {Authorization: auth}}, auth: {persistSession: false}});
+  const {data: {user}, error: userError} = await userClient.auth.getUser(token);
+  if (userError || !user) return json({error: "Invalid session"}, 401);
+  let body: any = {};
+  try { body = await req.json(); } catch { /* empty body */ }
+  const start = String(body.start || ""), end = String(body.end || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || start > end) return json({error: "start and end must be dates"}, 400);
+  if ((Date.parse(end) - Date.parse(start)) / 86400000 > 45) return json({error: "At most 45 days"}, 400);
+  const {data: store} = await admin.from("stores").select("id,shop_domain,timezone,owner_user_id").eq("id", String(body.store_id || "")).maybeSingle();
+  if (!store || store.owner_user_id !== user.id) return json({error: "Store not found"}, 404);
+  const tz = store.timezone || "UTC";
+  const {data: creds} = await admin.from("integration_credentials").select("provider,external_account_id,access_token,refresh_token,metadata,status").eq("store_id", store.id);
+  const days: Record<string, any> = {};
+  const day = (d: string) => (days[d] ||= {shopify_orders: 0, shopify_sales: 0, shopify_refunds: 0, facebook_spend: null});
+
+  // Shopify: orders placed in the range (sale on the order day) and refunds made in the range (refund on the refund day).
+  const shop = (creds || []).find((c: any) => c.provider === "shopify");
+  if (shop?.access_token) {
+    const version = Deno.env.get("SHOPIFY_API_VERSION") || "2026-10";
+    const ask = async (query: string, variables: any) => {
+      const r = await fetch(`https://${store.shop_domain}/admin/api/${version}/graphql.json`, {method: "POST", headers: {"content-type": "application/json", "x-shopify-access-token": shop.access_token}, body: JSON.stringify({query, variables})});
+      const p = await r.json();
+      if (!r.ok || p.errors) throw new Error(p.errors?.[0]?.message || "Shopify request failed");
+      return p.data;
+    };
+    const q = `query($first:Int!,$after:String,$query:String){orders(first:$first,after:$after,sortKey:UPDATED_AT,query:$query){pageInfo{hasNextPage endCursor}nodes{name createdAt test cancelledAt displayFinancialStatus totalPriceSet{shopMoney{amount}} totalTaxSet{shopMoney{amount}} refunds{createdAt totalRefundedSet{shopMoney{amount}}}}}}`;
+    // Anything created OR refunded in the range was updated on or after the range start.
+    let after: string | null = null;
+    for (let page = 0; page < 40; page++) {
+      const data: any = await ask(q, {first: 100, after, query: `updated_at:>='${start}T00:00:00Z'`});
+      for (const o of data.orders.nodes) {
+        if (o.test || String(o.displayFinancialStatus) === "VOIDED") continue;
+        const placed = dayIn(o.createdAt, tz);
+        const refunded = (o.refunds || []).reduce((s: number, r: any) => s + num(r.totalRefundedSet?.shopMoney?.amount), 0);
+        if (placed >= start && placed <= end) {
+          const d = day(placed);
+          d.shopify_orders++;
+          // totalPriceSet is what is left after refunds, so add the refunds back to get what was charged.
+          d.shopify_sales += num(o.totalPriceSet?.shopMoney?.amount) - num(o.totalTaxSet?.shopMoney?.amount) + refunded;
+        }
+        for (const r of o.refunds || []) {
+          const back = dayIn(r.createdAt, tz);
+          if (back >= start && back <= end) {
+            const d = day(back), amount = num(r.totalRefundedSet?.shopMoney?.amount);
+            d.shopify_refunds += amount; d.shopify_sales -= amount;
+          }
+        }
+      }
+      if (!data.orders.pageInfo.hasNextPage) break;
+      after = data.orders.pageInfo.endCursor;
+    }
+  }
+
+  // Facebook: account spend by day, in the ad account's own time zone.
+  const meta = (creds || []).find((c: any) => c.provider === "meta" && c.status === "connected" && c.access_token);
+  if (meta) {
+    const account = String(meta.external_account_id).startsWith("act_") ? meta.external_account_id : "act_" + meta.external_account_id;
+    const version = Deno.env.get("META_API_VERSION") || "v23.0";
+    const params = new URLSearchParams({level: "account", fields: "spend", time_increment: "1", time_range: JSON.stringify({since: start, until: end}), limit: "100"});
+    const r = await fetch(`https://graph.facebook.com/${version}/${account}/insights?${params}`, {headers: {Authorization: "Bearer " + meta.access_token}});
+    const p = await r.json();
+    if (r.ok) for (const row of p.data || []) day(row.date_start).facebook_spend = num(row.spend);
+  }
+  for (const d of Object.values(days)) { d.shopify_sales = Math.round(d.shopify_sales * 100) / 100; d.shopify_refunds = Math.round(d.shopify_refunds * 100) / 100; }
+  return json({days, checked_at: new Date().toISOString()});
+});

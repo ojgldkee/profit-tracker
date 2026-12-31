@@ -1,0 +1,139 @@
+/* Opens every page at phone and computer size with made-up sample data and saves pictures.
+   Nothing touches the real database: every network call is answered from fixture.cjs.
+
+   Use:  NODE_PATH=<folder with playwright, @supabase/supabase-js, @fortawesome/fontawesome-free> \
+         node tests/visual/run.cjs <app folder> <output folder> [fixed time, ISO]            */
+const http=require("node:http"), fs=require("node:fs"), path=require("node:path");
+const {chromium}=require("playwright");
+const makeFixture=require("./fixture.cjs");
+const appDir=path.resolve(process.argv[2]||"."), outDir=path.resolve(process.argv[3]||"shots"), NOW=process.argv[4]||"2027-01-12T21:30:00Z";
+const lib=name=>require.resolve(name);
+const TYPES={".html":"text/html",".js":"text/javascript",".css":"text/css",".svg":"image/svg+xml",".png":"image/png",".woff2":"font/woff2",".ttf":"font/ttf"};
+
+function filterRows(rows, url){
+  let out=rows;
+  for(const [key,raw] of url.searchParams){
+    if(["select","order","limit","offset"].includes(key)) continue;
+    const m=raw.match(/^(eq|gte|lte|gt|lt|in)\.(.*)$/); if(!m) continue;
+    const [,op,val]=m, get=r=>key.split(".").reduce((o,k)=>o==null?o:o[k],r);
+    const cmp=(a,b)=>{const da=Date.parse(a),db=Date.parse(b);if(/T/.test(String(a))&&!Number.isNaN(da)&&!Number.isNaN(db))return da-db;return String(a)<String(b)?-1:String(a)>String(b)?1:0};
+    out=out.filter(r=>{const v=get(r); if(v==null) return false;
+      if(op==="eq") return String(v)===val; if(op==="in") return val.replace(/[()]/g,"").split(",").includes(String(v));
+      const c=cmp(v,val); return op==="gte"?c>=0:op==="lte"?c<=0:op==="gt"?c>0:c<0});
+  }
+  const sel=url.searchParams.get("select")||"";
+  const alias=[...sel.matchAll(/([a-z_]+):raw->>?([a-z_]+)/g)];
+  if(alias.length) out=out.map(r=>{const c=Object.assign({},r);for(const [,a,k] of alias)c[a]=r.raw?r.raw[k]:null;return c});
+  return out;
+}
+
+(async()=>{
+  fs.mkdirSync(outDir,{recursive:true});
+  const fx=makeFixture(NOW);
+  const server=http.createServer((req,res)=>{
+    const file=path.join(appDir,decodeURIComponent(req.url.split("?")[0]).replace(/^\/+/,"")||"index.html");
+    if(!file.startsWith(appDir)||!fs.existsSync(file)||fs.statSync(file).isDirectory()){res.writeHead(404);res.end();return}
+    res.writeHead(200,{"content-type":TYPES[path.extname(file)]||"application/octet-stream"});fs.createReadStream(file).pipe(res);
+  });
+  await new Promise(r=>server.listen(0,"127.0.0.1",r));
+  const base="http://127.0.0.1:"+server.address().port+"/index.html";
+  const browser=await chromium.launch({executablePath:process.env.CHROME||"/usr/bin/google-chrome",args:["--no-sandbox"]});
+  const hasNew=fs.existsSync(path.join(appDir,"today.js"));
+  const pages=(hasNew?["today","products2","vip","tests","whatif","goal","trust"]:[]).concat(["overview","profit","ads","creatives","customers","subscriptions","payments","planning","orders","products","expenses","settings"]);
+  const problems=[];
+  for(const [size,opts] of [["phone",{viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true}],["computer",{viewport:{width:1440,height:900},deviceScaleFactor:1}]]){
+    const ctx=await browser.newContext(opts);
+    const page=await ctx.newPage();
+    await page.clock.setFixedTime(new Date(NOW));
+    page.on("console",m=>{if(m.type()==="error"&&!/Failed to load resource/.test(m.text())) problems.push(size+": "+m.text().slice(0,300))});
+    page.on("pageerror",e=>problems.push(size+": PAGE ERROR "+String(e).slice(0,300)));
+    await page.route("**/*",async route=>{
+      const url=new URL(route.request().url());
+      if(url.hostname==="127.0.0.1") return route.continue();
+      if(url.hostname==="cdn.jsdelivr.net") return route.fulfill({path:lib("@supabase/supabase-js/dist/umd/supabase.js"),contentType:"text/javascript"});
+      if(url.hostname==="cdnjs.cloudflare.com"){
+        const root=path.dirname(path.dirname(lib("@fortawesome/fontawesome-free/css/all.min.css")));
+        const rel=url.pathname.includes("/webfonts/")?"webfonts/"+path.basename(url.pathname):"css/all.min.css";
+        return route.fulfill({path:path.join(root,rel),contentType:TYPES[path.extname(rel)]});
+      }
+      if(url.pathname.startsWith("/auth/v1")) return route.fulfill({json:{user:{id:"u1",email:"sample@example.com"}}});
+      if(url.pathname.startsWith("/functions/v1/")){
+        let body={}; try{body=JSON.parse(route.request().postData()||"{}")}catch(e){}
+        if(body.action==="getStatus") return route.fulfill({json:{store:fx.store,stores:[fx.store],integrations:fx.integrations,runs:fx.runs}});
+        return route.fulfill({json:{campaigns:[],items:[],ok:true}});
+      }
+      if(url.pathname.startsWith("/rest/v1/")){
+        const table=url.pathname.split("/").pop();
+        const rows=filterRows(fx.tables[table]||[],url);
+        const single=(route.request().headers()["accept"]||"").includes("vnd.pgrst.object");
+        if(single) return route.fulfill({status:rows.length?200:406,json:rows[0]||{code:"PGRST116",message:"no rows"}});
+        const range=(route.request().headers()["range"]||"").match(/(\d+)-(\d+)/);
+        const from=range?Number(range[1]):Number(url.searchParams.get("offset")||0), to=range?Number(range[2]):from+Number(url.searchParams.get("limit")||rows.length)-1;
+        return route.fulfill({json:rows.slice(from,to+1)});
+      }
+      return route.abort();
+    });
+    await page.addInitScript(({store,now})=>{
+      const exp=Math.floor(new Date(now).getTime()/1000)+86400;
+      localStorage.setItem("sb-mujnjfllyklnuydoiotj-auth-token",JSON.stringify({access_token:"sample.sample.sample",refresh_token:"sample",token_type:"bearer",expires_in:86400,expires_at:exp,user:{id:"u1",email:"sample@example.com",aud:"authenticated",role:"authenticated"}}));
+      localStorage.setItem("pt_store_id",store);
+    },{store:fx.store.id,now:NOW});
+    const t0=Date.now();
+    await page.goto(base);
+    if(hasNew){
+      await page.waitForFunction(()=>document.querySelector("#pt-today .pt-tile"),null,{timeout:20000});
+      console.log(size+": first numbers on screen after "+(Date.now()-t0)+" ms");
+      await page.waitForFunction(()=>window.PT&&PT.win&&!PT.partial&&!document.body.classList.contains("is-loading"),null,{timeout:30000});
+      console.log(size+": everything loaded after "+(Date.now()-t0)+" ms");
+    }else{
+      await page.waitForFunction(()=>!document.getElementById("app").classList.contains("hidden")&&!document.body.classList.contains("is-loading")&&document.querySelector("#overview-metrics .metric"),null,{timeout:30000});
+      console.log(size+": old first screen after "+(Date.now()-t0)+" ms");
+    }
+    await page.waitForTimeout(700);
+    for(const name of pages){
+      await page.evaluate(p=>openPage(p),name);
+      await page.waitForTimeout(500);
+      if(name==="today"&&hasNew){
+        await page.screenshot({path:path.join(outDir,size+"-today-top.png")});
+        await page.evaluate(()=>{const b=document.querySelector("[data-campaign]");if(b)b.click()});
+        await page.waitForTimeout(200);
+      }
+      if(name==="whatif") await page.evaluate(()=>{const s=document.getElementById("wi-product");if(s&&s.options.length>1){s.selectedIndex=1;s.dispatchEvent(new Event("change"))}});
+      await page.screenshot({path:path.join(outDir,size+"-"+name+".png"),fullPage:true});
+      const wide=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
+      if(wide>2){
+        const who=await page.evaluate(()=>{const w=document.documentElement.clientWidth;return [...document.querySelectorAll(".page.active *")].filter(e=>e.getBoundingClientRect().right>w+2&&e.getBoundingClientRect().width>0).slice(0,4).map(e=>e.tagName.toLowerCase()+(e.id?"#"+e.id:"")+(e.className&&typeof e.className==="string"?"."+e.className.trim().split(/\s+/).join("."):"")).join(", ")});
+        problems.push(size+": page '"+name+"' is "+wide+"px wider than the screen ("+who+")");
+      }
+    }
+    if(hasNew){
+      await page.evaluate(()=>{openPage("today");PT.explain("profit")});
+      await page.waitForTimeout(300);
+      await page.screenshot({path:path.join(outDir,size+"-explain-profit.png")});
+      if(size==="phone"){
+        await page.evaluate(()=>{document.getElementById("metric-drawer").classList.add("hidden");document.getElementById("menu-btn").click();document.getElementById("nav-more").open=true});
+        await page.waitForTimeout(400);
+        await page.screenshot({path:path.join(outDir,size+"-menu.png")});
+      }
+      // dates stay the same when changing pages
+      await page.evaluate(()=>{document.body.classList.remove("nav-open");document.querySelector('#range-chips button[data-range="7"]').click()});
+      await page.waitForFunction(()=>state.range===7&&!document.body.classList.contains("is-loading"),null,{timeout:20000});
+      for(const p of ["profit","vip","today"]){await page.evaluate(x=>openPage(x),p);await page.waitForTimeout(200)}
+      const range=await page.evaluate(()=>state.range);
+      if(range!==7) problems.push(size+": the date range changed while switching pages (now "+range+")");
+      await page.reload();
+      await page.waitForFunction(()=>window.PT&&PT.win&&!PT.partial&&!document.body.classList.contains("is-loading")&&state.daily.length>0,null,{timeout:30000});
+      await page.waitForTimeout(600);
+      const after=await page.evaluate(()=>state.range);
+      if(after!==7) problems.push(size+": the date range was not remembered after a reload (now "+after+")");
+      const snap=await page.evaluate(()=>{const v=PT.compute();return {range:state.range,profit:v.t.profit,most:v.t.profitBeforeMissing,sales:v.t.sales,orders:v.t.orders,spend:v.t.adSpend,legacyNet:summary().net,legacyProfit:summary().profit,netSales:v.t.netSales}});
+      console.log(size+": week numbers "+JSON.stringify(snap));
+      if(Math.abs(snap.legacyNet-snap.netSales)>0.02) problems.push(size+": older pages disagree with Today on sales ("+snap.legacyNet+" vs "+snap.netSales+")");
+      if(Math.abs(snap.legacyProfit-snap.most)>0.02) problems.push(size+": older pages disagree with Today on profit ("+snap.legacyProfit+" vs "+snap.most+")");
+    }
+    await ctx.close();
+  }
+  await browser.close(); server.close();
+  console.log(problems.length?"PROBLEMS:\n"+[...new Set(problems)].join("\n"):"No console errors, no sideways scrolling.");
+  process.exit(problems.length?1:0);
+})().catch(e=>{console.error(e);process.exit(2)});
