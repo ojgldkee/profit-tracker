@@ -6,6 +6,13 @@ Standalone ecommerce profit intelligence software built to answer one question a
 
 Profit Tracker is intentionally separate from Avonent OS.
 
+## Start here
+
+- **Today** is the first screen: profit, ad spend, sales, orders, ROAS and ROAS with VIP, then every campaign with a Keep, Watch or Turn off label.
+- All money math is in `ledger.js` and is tested in `tests/ledger.test.cjs`. The rules are written in plain words in [docs/HOW-THE-NUMBERS-WORK.md](docs/HOW-THE-NUMBERS-WORK.md).
+- The app only reads. It never changes an ad, an order or a saved cost by itself.
+- `proposed/` holds server and database changes that are written but **not run**.
+
 ## Implemented
 
 - Mobile-first profit dashboard

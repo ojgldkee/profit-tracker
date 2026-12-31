@@ -150,33 +150,49 @@
     const {series, once} = groups();
     const start = isoStart(state.range);
     const end = storeToday();
-    let inRange = 0;
-    for(const s of series) for(const d of s.days) if(d>=start && d<=end) inRange += Number(s.amount)||0;
-    for(const x of once) if(x.day>=start && x.day<=end) inRange += Number(x.amount)||0;
+    const allInRange = (state.expenses||[]).filter(x=>x.day>=start&&x.day<=end).reduce((n,x)=>n+(Number(x.amount)||0),0);
     const burn = series.reduce((n,s)=>n+monthlyOf(s.amount, s.cadence, s.every), 0);
-    const startup=once.filter(x=>x.category==="startup"&&x.day>=start&&x.day<=end).reduce((total,x)=>total+Number(x.amount||0),0);
-    const actualAlerts=once.filter(x=>x.category==="dispute_alert"&&x.day>=start&&x.day<=end);
-    const alertAmount=actualAlerts.reduce((total,x)=>total+Number(x.amount||0),0);
+    const {big, small, bigTotal, smallTotal} = PTLedger.splitBills(once);
+    const alerts = small.filter(x=>x.category==="dispute_alert");
+    const alertTotal = alerts.reduce((n,x)=>n+Number(x.amount||0),0);
     if(box){
-      box.innerHTML =
-        '<article><span>Recurring monthly overhead</span><b>'+money(burn,c)+'</b><small>'+money(burn*12,c)+' a year</small></article>'
-        +'<article><span>Bills in this range</span><b>'+money(inRange,c)+'</b><small>Repeating fees plus one-time bills</small></article>'
-        +'<article><span>Startup costs in range</span><b>'+money(startup,c)+'</b><small>One-time payments</small></article>'
-        +'<article><span>Confirmed alerts in range</span><b>'+money(alertAmount,c)+'</b><small>'+actualAlerts.length+' recorded alert fees</small></article>';
+      const tile=(name,value,note)=>'<article><span>'+name+'</span><b>'+money(value,c)+'</b><small>'+note+'</small></article>';
+      box.innerHTML = tile("Subscriptions a month",burn,series.length+" active · "+money(burn*12,c)+" a year")
+        +tile("Big one-time costs",bigTotal,big.length+" so far, all time")
+        +tile("Small charges",smallTotal,small.length+" so far, all time")
+        +tile("All bills in these dates",allInRange,"Everything counted in profit");
     }
     const today = storeToday();
-    const cards = series.map(s=>{
+    const row = (item, sub)=>feeBlock('<div class="list-row fee-row"><div><b>'+esc(item.label)+'</b><small>'+esc(sub)+'</small></div><div class="fee-side"><b>'+money(item.amount,c)+'</b><button type="button" class="fee-edit" data-kind="'+item.kind+'" data-id="'+esc(item.id)+'">Edit</button><button type="button" class="fee-remove" data-kind="'+item.kind+'" data-id="'+esc(item.id)+'">Remove</button></div></div>', item);
+    const subs = series.slice().sort((a,b)=>monthlyOf(b.amount,b.cadence,b.every)-monthlyOf(a.amount,a.cadence,a.every)).map(s=>{
       const days = s.days.slice().sort();
-      const next = days.find(d=>d>=today) || days[days.length-1] || "";
-      const hits = days.filter(d=>d>=start && d<=end).length;
-      return feeBlock('<div class="list-row fee-row"><div><b>'+esc(s.label)+'</b><small>'+esc(cadenceText(s.cadence, s.every))+' · '+esc(niceCat(s.category))+' · next '+esc(next)+' · '+hits+' in this range</small></div><div class="fee-side"><b>'+money(s.amount,c)+'</b><button type="button" class="fee-edit" data-kind="series" data-id="'+esc(s.id)+'">Edit</button><button type="button" class="fee-remove" data-kind="series" data-id="'+esc(s.id)+'">Remove</button></div></div>', {kind:"series", id:s.id, label:s.label, amount:s.amount, category:s.category, cadence:s.cadence, every:s.every, day:days[0]||""});
+      const next = days.find(d=>d>=today);
+      return row({kind:"series", id:s.id, label:s.label, amount:s.amount, category:s.category, cadence:s.cadence, every:s.every, day:days[0]||""},
+        cadenceText(s.cadence, s.every)+" · "+niceCat(s.category)+" · "+(next?"next "+next:"last bill "+(days[days.length-1]||"")+", no next bill saved"));
     }).join("");
-    const singles = once.map(x=>feeBlock('<div class="list-row fee-row"><div><b>'+esc(x.label)+'</b><small>'+esc(x.day)+' · One time · '+esc(niceCat(x.category))+'</small></div><div class="fee-side"><b>'+money(x.amount,c)+'</b><button type="button" class="fee-edit" data-kind="once" data-id="'+esc(x.id)+'">Edit</button><button type="button" class="fee-remove" data-kind="once" data-id="'+esc(x.id)+'">Remove</button></div></div>', {kind:"once", id:x.id, label:x.label, amount:x.amount, category:x.category, cadence:"once", day:x.day})).join("");
+    const single = x=>row({kind:"once", id:x.id, label:x.label, amount:x.amount, category:x.category, cadence:"once", day:x.day}, x.day+" · "+niceCat(x.category));
     const list = $("expense-list");
-    if(list) list.innerHTML = (cards||singles) ? cards+singles : '<div class="empty">No fees yet. Add Shopify, an app, or any other bill above.</div>';
+    if(!list) return;
+    const editingSmall = openEdit && openEdit.kind==="once" && small.some(x=>String(x.id)===String(openEdit.id));
+    const open = editingSmall || !!$("small-bills")?.open;
+    const head = (title,note)=>'<div class="bill-head"><h2>'+title+'</h2><small>'+note+'</small></div>';
+    list.innerHTML = '<article class="card">'+head("Subscriptions",money(burn,c)+" a month")+(subs||'<div class="empty">No subscriptions yet. Add one below.</div>')+'</article>'
+      +'<article class="card">'+head("Big one-time costs","$"+PTLedger.BIG_BILL+" or more · "+money(bigTotal,c))+(big.map(single).join("")||'<div class="empty">None yet. Add one below and pick "One time".</div>')+'</article>'
+      +'<details class="card small-bills" id="small-bills"'+(open?" open":"")+'><summary><span><b>Small charges</b><small>'+small.length+' one-time charge'+(small.length===1?"":"s")+' under $'+PTLedger.BIG_BILL+' · '+money(smallTotal,c)+(alerts.length?' · includes '+alerts.length+' dispute alert'+(alerts.length===1?"":"s")+' ('+money(alertTotal,c)+')':"")+'</small></span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></summary>'
+      +'<div class="small-body"><button type="button" class="secondary" id="small-csv"'+(small.length?"":" disabled")+'><i class="fa-solid fa-download"></i> Download as a spreadsheet</button>'+(small.map(single).join("")||'<div class="empty">No small charges.</div>')+'</div></details>'
+      +'<p class="muted">Every bill here is counted in profit on its own day, small ones too.</p>';
   };
 
   const list = $("expense-list");
+  list?.addEventListener("click", (e)=>{
+    if(!e.target.closest("#small-csv")) return;
+    const csv = PTLedger.billsCsv(PTLedger.splitBills(groups().once).small, niceCat);
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));
+    link.download = "small-charges-"+storeToday()+".csv";
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href), 1000);
+  });
   list?.addEventListener("click", async (e)=>{
     const editBtn = e.target.closest(".fee-edit");
     const removeBtn = e.target.closest(".fee-remove");
