@@ -347,3 +347,17 @@ test("the small-charges file is a safe spreadsheet",()=>{
   const csv=L.billsCsv([{day:"2026-12-10",label:'Fee, "bank"',category:"banking",amount:1.19},{day:"2026-12-11",label:"=1+1",category:"other",amount:5}],c=>c.toUpperCase());
   assert.equal(csv,'Date,Name,Type,Amount\r\n2026-12-10,"Fee, ""bank""",BANKING,1.19\r\n2026-12-11,\'=1+1,OTHER,5.00');
 });
+
+/* ---------- What to do, on All ads ---------- */
+test("What to do: live campaigns keep their label, campaigns already off get a result",()=>{
+  const c=(o,life)=>Object.assign({label:"Watch",tone:"warn",reason:"r",ageDays:3,first:"2026-12-29",last:"2026-12-31",on:true,costMissing:false,life:Object.assign({purchases:5,profitWithVip:-0.08,expectedVip:9},life)},o);
+  const t="2026-12-31";
+  let a=L.adVerdict(c(),"ACTIVE",t); assert.equal(a.label,"Watch"); assert.equal(a.day,"2027-01-04"); near(a.profit,-0.08); assert.equal(a.guess,true);
+  a=L.adVerdict(c({label:"Turn off",ageDays:10,first:"2026-12-22"}),"ACTIVE",t); assert.equal(a.label,"Turn off"); assert.equal(a.rank,1); assert.equal(a.when,"Now, day 10");
+  a=L.adVerdict(c({costMissing:true}),"ACTIVE",t); assert.equal(a.profit,null); assert.equal(a.costMissing,true);
+  assert.equal(L.adVerdict(c({label:"Turn off"}),"PAUSED",t).label,"Lost money");
+  assert.equal(L.adVerdict(c({label:"Keep"},{profitWithVip:40}),"PAUSED",t).label,"Made money");
+  assert.equal(L.adVerdict(c({costMissing:true}),"PAUSED",t).label,"Can't tell");
+  assert.equal(L.adVerdict(null,"ACTIVE",t).label,"New"); assert.equal(L.adVerdict(null,"PAUSED",t).label,"Never ran");
+  assert.equal(L.adVerdict(c({on:false}),"UNKNOWN",t).label,"Lost money");
+});

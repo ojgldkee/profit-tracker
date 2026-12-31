@@ -1297,16 +1297,20 @@ function renderAds(){
     if(!g||!match(row.adset_name,state.adSet)||state.adQuery&&!adMatchesQuery({...row,campaign_name:g.title},state.adQuery))continue;
     g.days.push(row);
   }
+  const calls=window.PT&&PT.compute?PT.compute():null, callsReady=!!calls&&!PT.partial;
+  const callOf=new Map((callsReady?calls.campaigns:[]).map(x=>[String(x.campaign_id||x.name||""),x]));
   const enrich=g=>{
     const d1=comparisonFor(g.days,y),d2=comparisonFor(g.days,before);
-    return {...g,...totalsForAds(g.ads),change:rateDelta(d1,d2,"roas"),costChange:rateDelta(d1,d2,"cpa")};
+    const camp=!level&&g.row&&callsReady?callOf.get(String(g.row.campaign_id||g.row.campaign_name||""))||null:null;
+    const call=!level&&g.row&&callsReady?PTLedger.adVerdict(camp,g.status,latest):null;
+    return {...g,camp,call,verdict:call?call.rank:null,...totalsForAds(g.ads),change:rateDelta(d1,d2,"roas"),costChange:rateDelta(d1,d2,"cpa")};
   };
   const rows=[...groups.values()].map(enrich).filter(r=>!rule||({
-    spending:r.spend>0,sales:r.purchases>0,empty:r.spend>0&&!r.purchases,drop:r.change<0,cpa:r.costChange>0
+    spending:r.spend>0,sales:r.purchases>0,empty:r.spend>0&&!r.purchases,drop:r.change<0,cpa:r.costChange>0,cut:r.call?.label==="Turn off"
   })[rule]);
-  const columns={name:names[level],status:level?"Campaign status":"Status",spend:"Spend",purchases:"Purchases",revenue:"Revenue",cpa:"CPA",roas:"ROAS",change:"ROAS Δ",costChange:"CPA Δ",ctr:"CTR",clicks:"Clicks",impressions:"Impressions",cpc:"CPC",cpm:"CPM"};
+  const columns={name:names[level],...(level?{}:{verdict:"What to do"}),status:level?"Campaign status":"Status",spend:"Spend",purchases:"Purchases",revenue:"Revenue",cpa:"CPA",roas:"ROAS",change:"ROAS Δ",costChange:"CPA Δ",ctr:"CTR",clicks:"Clicks",impressions:"Impressions",cpc:"CPC",cpm:"CPM"};
   const view=$("ax-columns").value;
-  const keys=Object.keys(columns).filter(k=>view==="all"||(view==="traffic"?["name","status","spend","ctr","clicks","impressions","cpc","cpm"]:["name","status","spend","purchases","revenue","cpa","roas","change","costChange","ctr"]).includes(k));
+  const keys=Object.keys(columns).filter(k=>view==="all"||(view==="traffic"?["name","verdict","status","spend","ctr","clicks","impressions","cpc","cpm"]:["name","verdict","status","spend","purchases","revenue","cpa","roas","change","costChange","ctr"]).includes(k));
   rows.sort((a,b)=>{
     const x=deskRate(a,state.adSort),z=deskRate(b,state.adSort);
     if(x==null||z==null)return Number(x==null)-Number(z==null);
@@ -1336,13 +1340,21 @@ function renderAds(){
     const b=root.querySelector("button");if(b)b.onclick=()=>{resetAdDesk();state.adStatus=$("ad-status").value="all";renderAds()};
     return;
   }
+  const callCell=r=>{
+    const a=r.call;
+    if(!a)return '<small class="ax-soft">Loading…</small>';
+    const cash=a.costMissing?'<button type="button" class="ax-cost" data-go="products">Cost missing. Add it</button>':a.profit==null?"":'<b class="'+(a.profit>=0?"good":"bad")+'">'+money(a.profit,c)+'</b> with VIP'+(a.guess?" (part guess)":"");
+    return '<div class="ax-call" title="'+esc(a.reason)+'"><span><em class="pt-badge '+a.tone+'">'+esc(a.label)+'</em> '+esc(a.when+(a.day?" "+shortDay(a.day):""))+'</span>'+(cash?'<small>'+cash+'</small>':"")+'</div>';
+  };
   const value=(r,k)=>{
+    if(k==="verdict")return callCell(r);
     const v=deskRate(r,k);
     if(v==null)return "—";
     if(k==="change"||k==="costChange")return deltaHtml(v,k==="costChange");
     if(k==="status")return '<span class="ax-state '+(v==="ACTIVE"?"on":"")+'">'+esc(v[0]+v.slice(1).toLowerCase().replaceAll("_"," "))+'</span>';
     if(k==="roas")return '<strong>'+v.toFixed(2)+'×</strong>';
     if(k==="ctr")return pct(v);
+    if(k==="cpa"&&r.camp&&!r.camp.costMissing&&r.camp.breakevenCpa!=null)return money(v,c)+'<small class="ax-soft">breakeven '+money(r.camp.breakevenCpa,c)+'</small>';
     return ["impressions","clicks","purchases"].includes(k)?v.toLocaleString():money(v,c);
   };
   const heading=k=>'<th scope="col" aria-sort="'+(state.adSort===k?(desk.asc?"ascending":"descending"):"none")+'"><button data-sort="'+k+'">'+columns[k]+(state.adSort===k?(desk.asc?" ↑":" ↓"):"")+'</button></th>';
@@ -1350,14 +1362,14 @@ function renderAds(){
     const sub=level===0?r.ads.length+" reporting ads":level===1?r.title:r.row.adset_name||r.title;
     return (level===2&&r.row.provider==="meta"?mediaButton(r.row):"")+'<button class="ax-name" data-row="'+i+'" title="'+esc(r.name+" · "+sub)+'"><span><strong>'+esc(r.name)+'</strong><small>'+esc(sub)+'</small></span><span aria-hidden="true">›</span></button>';
   }
-  const cells=(r,i)=>keys.map(k=>'<td>'+(k==="name"?(r===total?"Total · "+rows.length:label(r,i)):r===total&&k==="status"?"":value(r,k))+'</td>').join("");
+  const cells=(r,i)=>keys.map(k=>'<td>'+(k==="name"?(r===total?"Total · "+rows.length:label(r,i)):r===total&&(k==="status"||k==="verdict")?"":value(r,k))+'</td>').join("");
   root.innerHTML='<table><thead><tr>'+keys.map(heading).join("")+'</tr></thead><tbody>'+rows.map((r,i)=>'<tr>'+cells(r,i)+'</tr>').join("")+'</tbody><tfoot><tr>'+cells(total)+'</tr></tfoot></table>';
   observeMedia(root);
   root.onclick=e=>{
     const b=e.target.closest("button");if(!b)return;
     if(b.dataset.sort){
       const k=b.dataset.sort;
-      desk.asc=state.adSort===k?!desk.asc:["name","status","change","cpa","cpc"].includes(k);
+      desk.asc=state.adSort===k?!desk.asc:["name","verdict","status","change","cpa","cpc"].includes(k);
       state.adSort=k;renderAds();root.querySelector('[data-sort="'+k+'"]').focus({preventScroll:true});
     }else if(b.dataset.row!=null){
       const r=rows[+b.dataset.row];
@@ -1366,6 +1378,7 @@ function renderAds(){
     }
   };
   $("ax-export").onclick=()=>exportDesk([keys.map(k=>columns[k]),...rows.map(r=>keys.map(k=>{
+    if(k==="verdict")return r.call?r.call.label:"";
     const v=deskRate(r,k);return v!=null&&["change","costChange","ctr"].includes(k)?(100*v).toFixed(2)+"%":v;
   }))]);
 }

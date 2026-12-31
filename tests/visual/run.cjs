@@ -39,7 +39,7 @@ function filterRows(rows, url){
   const base="http://127.0.0.1:"+server.address().port+"/index.html";
   const browser=await chromium.launch({executablePath:process.env.CHROME||"/usr/bin/google-chrome",args:["--no-sandbox"]});
   const hasNew=fs.existsSync(path.join(appDir,"today.js"));
-  const pages=(hasNew?["today","products2","vip","tests","whatif","goal","trust"]:[]).concat(["overview","profit","ads","creatives","customers","subscriptions","payments","planning","orders","products","expenses","settings"]);
+  const pages=(hasNew?["today","products2","vip","goal","trust"]:[]).concat(["overview","profit","ads","creatives","customers","subscriptions","payments","planning","orders","products","expenses","settings"]);
   const problems=[];
   for(const [size,opts] of [["phone",{viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true}],["computer",{viewport:{width:1440,height:900},deviceScaleFactor:1}]]){
     const ctx=await browser.newContext(opts);
@@ -61,6 +61,12 @@ function filterRows(rows, url){
         let body={}; try{body=JSON.parse(route.request().postData()||"{}")}catch(e){}
         if(body.action==="getStatus") return route.fulfill({json:{store:fx.store,stores:[fx.store],integrations:fx.integrations,runs:fx.runs}});
         if(body.action==="creativeMedia"&&body.full) return route.fulfill({json:{items:[{id:body.ad_ids[0],kind:"image",image:"https://sample.fbcdn.net/full/"+body.ad_ids[0]+".svg"}]}});
+        if(body.action==="campaignStatus"){
+          const seen=new Map(); for(const r of fx.tables.ad_daily) seen.set(r.campaign_id,{provider:"meta",account_id:r.account_id,campaign_id:r.campaign_id,campaign_name:r.campaign_name,status:"ACTIVE"});
+          const list=[...seen.values()]; list[list.length-1].status="PAUSED";
+          list.push({provider:"meta",account_id:list[0].account_id,campaign_id:"999",campaign_name:"Brand New Sample | CBO | Test #1",status:"ACTIVE"});
+          return route.fulfill({json:{campaigns:list,failed:[],checked_at:NOW}});
+        }
         return route.fulfill({json:{campaigns:[],items:[],ok:true}});
       }
       const pic=url.pathname.match(/(media|full)\/(\d+)\./);
@@ -119,7 +125,24 @@ function filterRows(rows, url){
         if(!await page.evaluate(()=>document.getElementById("small-bills").open&&!!document.querySelector("#small-bills .fee-editor"))) problems.push(size+": editing a small charge closed the list");
         await page.evaluate(()=>document.querySelector(".fee-cancel").click());
       }
-      if(name==="whatif") await page.evaluate(()=>{const s=document.getElementById("wi-product");if(s&&s.options.length>1){s.selectedIndex=1;s.dispatchEvent(new Event("change"))}});
+      if(name==="ads"&&hasNew){
+        await page.waitForTimeout(400);
+        await page.screenshot({path:path.join(outDir,size+"-ads-table.png")});
+        const same=await page.evaluate(()=>{
+          state.adStatus="all";renderAds();
+          const shown=[...document.querySelectorAll("#ad-campaign-list tbody tr")].map(r=>[r.querySelector(".ax-name strong").textContent,r.querySelector(".ax-call .pt-badge")?.textContent]);
+          const bad=PT.compute().campaigns.filter(c=>{const r=shown.find(x=>x[0]===c.name);if(!r)return true;const off=state.adInventory.rows.find(x=>x.campaign_id===c.campaign_id)?.status!=="ACTIVE";return off?!/Lost money|Made money|Can't tell/.test(r[1]):r[1]!==c.label});
+          return {rows:shown,bad:bad.length};
+        });
+        console.log(size+": what to do "+JSON.stringify(same));
+        if(same.bad||!same.rows.length) problems.push(size+": All ads and Today disagree on what to do");
+        await page.evaluate(()=>{document.querySelector('[data-sort="verdict"]').click();document.getElementById("whatif-box").open=true;const s=document.getElementById("wi-product");if(s&&s.options.length>1){s.selectedIndex=1;s.dispatchEvent(new Event("change"))}});
+        const calc=await page.evaluate(()=>document.querySelectorAll("#wi-out .pt-tile").length);
+        if(!calc) problems.push(size+": the what-if box shows nothing");
+        const moved=await page.evaluate(()=>{openPage("tests");return document.getElementById("page-ads").classList.contains("active")});
+        if(!moved) problems.push(size+": the old Tests link goes nowhere");
+        await page.evaluate(()=>{state.adStatus="all";renderAds()});
+      }
       await page.screenshot({path:path.join(outDir,size+"-"+name+".png"),fullPage:true});
       const wide=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
       if(wide>2){

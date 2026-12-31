@@ -159,3 +159,18 @@ body.is-loading #page-ads.active{pointer-events:auto}
  #page-ads #ax-levels button{padding:10px 4px}
  #page-ads #ad-status{max-width:50%}
 }
+
+/* What to do: the old Test board, folded into the campaigns table */
+.ax-call{text-align:left;line-height:1.35;padding:7px 0}
+.ax-call .pt-badge{margin:0 6px 0 0}
+.ax-call .pt-badge.none{background:#1b2636;color:#aebfd5;border-color:#33435a}
+.ax-call small,.ax-soft{display:block;color:var(--dim);font-size:13px!important;margin-top:4px;font-weight:400}
+.ax-call .good{color:var(--green)}.ax-call .bad{color:var(--red)}
+.ax-call .pt-badge.bad{color:var(--red)}
+#page-ads .ax-cost{background:none;border:0;padding:0;min-height:0;color:var(--amber);font-size:13px;font-weight:650;text-decoration:underline}
+#page-ads #ax-call-note{margin:0}
+#whatif-box summary{cursor:pointer;font-size:17px;font-weight:700}
+#whatif-box summary small{color:var(--dim);font-weight:400;margin-left:8px}
+#whatif-box[open] summary{margin-bottom:16px}
+.ax-call small b{font-size:14px!important}
+@media(min-width:801px) and (max-width:1700px){#page-ads .ax-name strong,#page-ads .ax-name small{width:clamp(200px,17vw,300px)}}
