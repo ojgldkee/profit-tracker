@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="./type.css?v=57"/>
   <link rel="stylesheet" href="./ads.css?v=4"/>
   <link rel="stylesheet" href="./media.css?v=3"/>
+  <link rel="stylesheet" href="./today.css?v=1"/>
 </head>
 <body>
 <div id="toast"></div>
@@ -53,18 +54,30 @@
       <div><b id="profile-name">Profit Tracker</b><small id="brand-store">My Store</small></div>
     </div>
     <nav id="nav">
-      <button class="active" data-page="overview"><i class="fa-solid fa-house"></i><span>Overview</span></button>
-      <button data-page="profit"><i class="fa-solid fa-chart-line"></i><span>Profit</span></button>
-      <button data-page="ads"><i class="fa-solid fa-bullhorn"></i><span>Ads</span></button>
-      <button data-page="creatives"><i class="fa-solid fa-photo-film"></i><span>Creatives</span></button>
-      <button data-page="customers"><i class="fa-solid fa-users"></i><span>Customers</span></button>
-      <button data-page="subscriptions"><i class="fa-solid fa-arrows-rotate"></i><span>Subscriptions</span></button>
-      <button data-page="payments"><i class="fa-solid fa-credit-card"></i><span>Payments</span></button>
-      <button data-page="planning"><i class="fa-solid fa-calendar-days"></i><span>Planning</span></button>
-      <button data-page="orders"><i class="fa-solid fa-receipt"></i><span>Orders</span></button>
-      <button data-page="products"><i class="fa-solid fa-box"></i><span>Products</span></button>
-      <button data-page="expenses"><i class="fa-solid fa-wallet"></i><span>Expenses</span></button>
-      <button data-page="settings"><i class="fa-solid fa-gear"></i><span>Settings</span></button>
+      <button class="active" data-page="today"><i class="fa-solid fa-sun"></i><span>Today</span></button>
+      <button data-page="products2"><i class="fa-solid fa-box"></i><span>Products</span></button>
+      <button data-page="vip"><i class="fa-solid fa-crown"></i><span>VIP</span></button>
+      <button data-page="tests"><i class="fa-solid fa-flask"></i><span>Tests</span></button>
+      <button data-page="whatif"><i class="fa-solid fa-calculator"></i><span>What-if</span></button>
+      <button data-page="goal"><i class="fa-solid fa-flag-checkered"></i><span>Goal</span></button>
+      <button data-page="trust"><i class="fa-solid fa-circle-check"></i><span>Trust check</span></button>
+      <details id="nav-more">
+        <summary><i class="fa-solid fa-ellipsis"></i><span>More</span></summary>
+        <div id="nav-more-list">
+          <button data-page="ads"><i class="fa-solid fa-bullhorn"></i><span>All ads</span></button>
+          <button data-page="creatives"><i class="fa-solid fa-photo-film"></i><span>Ad pictures</span></button>
+          <button data-page="profit"><i class="fa-solid fa-chart-line"></i><span>Profit detail</span></button>
+          <button data-page="orders"><i class="fa-solid fa-receipt"></i><span>Orders</span></button>
+          <button data-page="products"><i class="fa-solid fa-tags"></i><span>Product costs</span></button>
+          <button data-page="expenses"><i class="fa-solid fa-wallet"></i><span>Bills</span></button>
+          <button data-page="payments"><i class="fa-solid fa-credit-card"></i><span>Payments</span></button>
+          <button data-page="subscriptions"><i class="fa-solid fa-arrows-rotate"></i><span>Subscriptions</span></button>
+          <button data-page="customers"><i class="fa-solid fa-users"></i><span>Customers</span></button>
+          <button data-page="planning"><i class="fa-solid fa-calendar-days"></i><span>Planning</span></button>
+          <button data-page="overview"><i class="fa-solid fa-house"></i><span>Old overview</span></button>
+          <button data-page="settings"><i class="fa-solid fa-gear"></i><span>Settings</span></button>
+        </div>
+      </details>
     </nav>
     <div class="sidebar-bottom">
       <div class="sync-health"><span id="health-dot"></span><div><b id="health-title">Not synced</b><small id="health-sub">Connect data sources</small></div></div>
@@ -83,7 +96,7 @@
       <span></span>
     </div>
     <header class="topbar">
-      <div><p class="kicker" id="page-kicker">FINANCIAL TRUTH</p><h1 id="page-title">Overview</h1></div>
+      <div><p class="kicker" id="page-kicker">TODAY</p><h1 id="page-title">Today</h1></div>
       <div class="top-actions">
         <button class="avatar-btn top-only" type="button" data-jump="settings" title="Profile">
           <img class="avatar" alt="" hidden>
@@ -96,16 +109,16 @@
         <span id="freshness-badge" class="freshness-badge stale"><i class="fa-solid fa-circle"></i> Checking data…</span>
         <span id="load-state" class="load-state hidden"><i class="fa-solid fa-spinner fa-spin"></i> Loading</span>
         <select id="range-select">
-          <option value="1">Today</option>
-          <option value="7" selected>Week</option>
+          <option value="1" selected>Today</option>
+          <option value="7">Week</option>
           <option value="30">30 days</option>
           <option value="90">3 months</option>
           <option value="365">Year</option>
           <option value="3650">All time</option>
         </select>
         <div class="range-chips" id="range-chips">
-          <button type="button" data-range="1">Day</button>
-          <button type="button" data-range="7" class="active">Week</button>
+          <button type="button" data-range="1" class="active">Today</button>
+          <button type="button" data-range="7">Week</button>
           <button type="button" data-range="30">30 days</button>
           <button type="button" data-range="90">3 months</button>
           <button type="button" data-range="365">Year</button>
@@ -118,7 +131,43 @@
     </div>
     <button type="button" id="nav-backdrop" class="nav-backdrop" aria-label="Close menu"></button>
 
-    <section id="page-overview" class="page active">
+    <section id="page-today" class="page active">
+      <div id="pt-today"><div class="pt-wait"><i class="fa-solid fa-spinner fa-spin"></i> Loading today…</div></div>
+      <article class="card pt-campcard">
+        <div class="pt-cardhead"><h3>Campaigns</h3><small>Tap a campaign to see each ad</small></div>
+        <div id="pt-campaigns"></div>
+      </article>
+    </section>
+
+    <section id="page-products2" class="page">
+      <div class="product-toolbar"><input id="pt-product-search" type="search" placeholder="Search products" autocomplete="off"></div>
+      <div id="pt-products"></div>
+    </section>
+
+    <section id="page-vip" class="page"><div id="pt-vip"></div></section>
+
+    <section id="page-tests" class="page"><div id="pt-tests"></div></section>
+
+    <section id="page-whatif" class="page">
+      <article class="card">
+        <div class="pt-cardhead"><h3>Change a number and see profit right away</h3><small>Nothing here is saved</small></div>
+        <div class="pt-form">
+          <label class="pt-span2">Start from a product<select id="wi-product"><option value="">Type my own numbers</option></select></label>
+          <label>Order total ($)<input id="wi-price" type="number" min="0" step="0.01" inputmode="decimal" placeholder="19.90"><small>Price + shipping the customer pays</small></label>
+          <label>Product cost ($)<input id="wi-cost" type="number" min="0" step="0.01" inputmode="decimal" placeholder="8.00"><small>Shipped to the customer</small></label>
+          <label>CPA ($)<input id="wi-cpa" type="number" min="0" step="0.5" inputmode="decimal" value="15"><small>Ad cost for one order</small></label>
+          <label>Buyers who pay VIP (%)<input id="wi-vip" type="number" min="0" max="100" step="1" inputmode="decimal" placeholder="0"><small>A guess. Leave 0 to ignore VIP</small></label>
+        </div>
+        <div id="wi-out"></div>
+        <p class="pt-note">Fees use the guess of 8.7% + $0.30. VIP is $39.99 after fees, for the share of buyers you type.</p>
+      </article>
+    </section>
+
+    <section id="page-goal" class="page"><div id="pt-goal"></div></section>
+
+    <section id="page-trust" class="page"><div id="pt-trust"></div></section>
+
+    <section id="page-overview" class="page">
       <div id="setup-banner" class="setup-banner hidden">
         <div><b>Finish setup to unlock live profit</b><span>Connect Shopify for orders and at least one ad source for spend.</span></div>
         <button data-jump="settings" class="primary small">Connect sources</button>
@@ -631,13 +680,17 @@
   </main>
 </div>
 
+<script>try{var ptR=localStorage.getItem("pt_range")||"1",ptS=document.getElementById("range-select");if(ptS&&Array.prototype.some.call(ptS.options,function(o){return o.value===ptR}))ptS.value=ptR}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"></script>
-<script src="./app.js?v=48"></script>
+<script src="./ledger.js?v=1"></script>
+<script src="./app.js?v=49"></script>
 <script src="./expenses.js?v=42"></script>
 <script src="./economics.js?v=35"></script>
 <script src="./vip.js?v=2"></script>
 <script src="./truth.js?v=52"></script>
 <script src="./payments.js?v=2"></script>
 <script src="./planning.js?v=5"></script>
+<script src="./today.js?v=1"></script>
+<script src="./pages.js?v=1"></script>
 </body>
 </html>

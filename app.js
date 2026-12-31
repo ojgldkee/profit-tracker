@@ -4,7 +4,7 @@ const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 const API=SUPABASE_URL+"/functions/v1/profit-api";
 const META_API=SUPABASE_URL+"/functions/v1/profit-meta";
 
-const state={session:null,store:null,stores:[],addingStore:false,editingShopify:false,editingMeta:false,addingMeta:false,pendingMetaToken:"",pendingMetaAccounts:[],daily:[],dailyAll:[],previousDaily:[],ads:[],orders:[],products:[],expenses:[],creatives:[],creativeDaily:[],customerDaily:[],customerSummary:null,subscriptions:[],subscriptionSummary:null,subscriptionStatuses:[],cohortMonthly:[],cohortWeekly:[],anomalyAlerts:[],attributionSummary:[],attributionDaily:[],freshness:null,integrations:[],runs:[],catalog:[],assets:[],excludedAds:[],openAd:null,range:7,provider:"all",adAccount:"",adQuery:"",adCampaign:"",adSet:"",adStatus:"active",adSort:"spend",authMode:"signin",autoRangeAdjusted:false};
+const state={session:null,store:null,stores:[],addingStore:false,editingShopify:false,editingMeta:false,addingMeta:false,pendingMetaToken:"",pendingMetaAccounts:[],daily:[],dailyAll:[],previousDaily:[],ads:[],orders:[],products:[],expenses:[],creatives:[],creativeDaily:[],customerDaily:[],customerSummary:null,subscriptions:[],subscriptionSummary:null,subscriptionStatuses:[],cohortMonthly:[],cohortWeekly:[],anomalyAlerts:[],attributionSummary:[],attributionDaily:[],freshness:null,integrations:[],runs:[],catalog:[],assets:[],excludedAds:[],openAd:null,range:1,provider:"all",adAccount:"",adQuery:"",adCampaign:"",adSet:"",adStatus:"active",adSort:"spend",authMode:"signin",autoRangeAdjusted:false};
 
 const $=id=>document.getElementById(id);
 const money=(v,c="USD")=>new Intl.NumberFormat("en-US",{style:"currency",currency:c,maximumFractionDigits:2}).format(Number(v||0));
@@ -120,7 +120,7 @@ $("auth-form").onsubmit=async e=>{
   finally{button.disabled=false}
 };
 
-$("signout-btn").onclick=async()=>{await sb.auth.signOut();state.session=null;showAuth(true)};
+$("signout-btn").onclick=async()=>{await sb.auth.signOut();try{localStorage.removeItem("pt_store_cache")}catch(e){}state.session=null;showAuth(true)};
 
 $("menu-btn")?.addEventListener("click", ()=>document.body.classList.toggle("nav-open"));
 $("nav-backdrop")?.addEventListener("click", ()=>document.body.classList.remove("nav-open"));
@@ -133,11 +133,6 @@ function openPage(page){
   $("page-title").textContent=page[0].toUpperCase()+page.slice(1);
   $("page-kicker").textContent=({overview:"FINANCIAL TRUTH",profit:"CONTRIBUTION ECONOMICS",ads:"MEDIA PERFORMANCE",creatives:"CREATIVE ECONOMICS",customers:"CUSTOMER ECONOMICS",subscriptions:"SUBSCRIPTION ECONOMICS",payments:"PAYMENTS & CASH FLOW",planning:"SUBSCRIPTION & CASH PLANNING",orders:"ORDER ECONOMICS",products:"PRODUCT ECONOMICS",expenses:"COST CONTROL",settings:"DATA CONNECTIONS"})[page]||"PROFIT TRACKER";
   if(page==="ads"){resetAdDesk();renderAds();window.scrollTo(0,0)}
-  if(page==="profit" && state.session && state.store?.id){
-    state.range=1;
-    if($("range-select"))$("range-select").value="1";
-    loadData().then(()=>render()).catch(err=>toast(err.message||"Could not load today","bad"));
-  }
 }
 
 $("range-select").onchange=async e=>{state.range=Number(e.target.value);await loadData();render()};
@@ -496,7 +491,7 @@ $("metric-drawer-close").onclick=()=>$("metric-drawer").classList.add("hidden");
 
 function renderFreshness(){
   const el=$("freshness-badge");if(!el)return;
-  const f=state.freshness||{},today=localISO(),latest=f.latest_ad_day||null;
+  const f=state.freshness||{},today=storeToday(),latest=f.latest_ad_day||null;
   const updated=f.latest_ad_update_at?new Date(f.latest_ad_update_at):null;
   const minutes=updated?Math.max(0,Math.round((Date.now()-updated.getTime())/60000)):null;
   const stale=!latest||latest<today||minutes==null||minutes>90;
@@ -1611,7 +1606,7 @@ function renderHealth(){
   const synced=state.integrations.some(x=>x.last_sync_at);
   const hardErrors=state.integrations.some(x=>x.last_error||x.status==="needs_credentials");
   const latest=state.freshness?.latest_ad_day||null;
-  const today=localISO();
+  const today=storeToday();
   const adsStale=Boolean(meta)&&(!latest||latest<today);
   const hasError=hardErrors||adsStale;
   $("health-dot").classList.toggle("good",synced&&!hasError);
