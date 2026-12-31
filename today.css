@@ -194,3 +194,21 @@ body:is([data-page="today"],[data-page="products2"],[data-page="vip"],[data-page
 #pt-cost-banner{display:block;width:100%;text-align:left;font:inherit;font-size:14px;line-height:1.45;color:var(--amber);background:#1e1608;border:1px solid #6a5326;border-radius:12px;padding:10px 14px;margin:0 0 14px;cursor:pointer}
 #pt-cost-banner[hidden]{display:none}
 body:is([data-page="today"],[data-page="products2"],[data-page="vip"],[data-page="tests"],[data-page="whatif"],[data-page="goal"],[data-page="trust"]) #pt-cost-banner{display:none}
+
+/* bills: subscriptions, big one-time costs, small charges folded away */
+.expense-summary{grid-template-columns:repeat(4,minmax(0,1fr))}
+.expense-summary b{font-size:28px!important}
+.bill-list{display:grid;gap:16px;margin-bottom:16px}
+.bill-list>*{margin:0}
+.bill-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.bill-head h2{margin:0}
+.bill-head small{color:var(--muted);font-size:15px}
+.small-bills summary{list-style:none;display:flex;justify-content:space-between;align-items:center;gap:12px;cursor:pointer}
+.small-bills summary::-webkit-details-marker{display:none}
+.small-bills summary b{display:block;font-size:20px}
+.small-bills summary small{display:block;color:var(--muted);font-size:14px;margin-top:3px;line-height:1.4}
+.small-bills[open] summary i{transform:rotate(180deg)}
+.small-body{margin-top:16px}
+.small-body>.secondary{margin-bottom:14px}
+@media(max-width:1100px){.expense-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:780px){.expense-summary{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px}.expense-summary article{padding:14px}.expense-summary b{font-size:23px!important}.expense-summary span,.expense-summary small{font-size:13px!important}}

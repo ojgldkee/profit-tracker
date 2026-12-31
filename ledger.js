@@ -582,6 +582,23 @@
     return {day:d.day, ok:issues.length===0, issues, notes, shopifyDiff, facebookDiff, exact:!!f.source};
   }
 
+  /* ---------- bills page ---------- */
+  /* One-time bills of $100 or more are "big". Everything smaller goes in the small-charges list. Both still count in profit. */
+  const BIG_BILL=100;
+  function splitBills(once, limit){
+    const line=limit==null?BIG_BILL:n(limit), big=[], small=[];
+    for(const x of once||[]) (n(x.amount)>=line?big:small).push(x);
+    const newest=(a,b)=>String(b.day).localeCompare(String(a.day))||n(b.amount)-n(a.amount);
+    const sum=list=>round2(list.reduce((t,x)=>t+n(x.amount),0));
+    return {big:big.sort(newest), small:small.sort(newest), bigTotal:sum(big), smallTotal:sum(small)};
+  }
+  function billsCsv(list, nameOf){
+    // A leading = + - @ would be run as a formula by a spreadsheet, so it is made plain text.
+    const cell=v=>{let t=String(v==null?"":v); if(/^[=+\-@\t\r]/.test(t)) t="'"+t; return /[",\r\n]/.test(t)?'"'+t.replace(/"/g,'""')+'"':t};
+    const rows=(list||[]).map(x=>[cell(x.day),cell(x.label),cell(nameOf?nameOf(x.category):x.category),n(x.amount).toFixed(2)].join(","));
+    return ["Date,Name,Type,Amount",...rows].join("\r\n");
+  }
+
   /* Compare saved costs with a list you trust. Nothing is changed. */
   function compareCosts(saved, reference, tolerance){
     const tol=tolerance==null?0.05:tolerance, out=[];
@@ -598,7 +615,7 @@
 
   return {FEE_GUESS, VIP, RULES, n, round2, dayOf, addDays, daysBetween, eachDay,
     isVipTitle, isZeroCostTitle, isTestTitle, isTestOrder, isVoided, orderKind,
-    packMultiplier, unitsOf, tierCost, orderCost, feeFor,
+    packMultiplier, unitsOf, tierCost, orderCost, feeFor, BIG_BILL, splitBills, billsCsv,
     txPaid, txIsSub, txBack, matchPayments, matchRefunds,
     buildLedger, totals, legacyDailyRows, vipMoney, subProduct, vipByProduct, expectedVip,
     linkClicks, groupAds, campaignLabel, productMargins, vipPaidByProduct, campaignTable, orderEconomics, whatIf, goalPace, trustCheck, compareCosts};

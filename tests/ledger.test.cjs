@@ -335,3 +335,15 @@ test("a void is only matched to an order from the same day, a later refund to th
   assert.equal(d29.vipCharges,1); assert.equal(d29.vipVoided,0); near(d29.fees,39.99*0.087+0.3);
   assert.equal(d30.vipCharges,0); assert.equal(d30.vipVoided,1); near(d30.fees,0); near(d30.refunds,79.98);
 });
+
+/* ---------- bills page ---------- */
+test("one-time bills split at $100 and none is lost or counted twice",()=>{
+  const bills=[{id:1,day:"2026-12-02",amount:1000},{id:2,day:"2026-12-28",amount:"132.49"},{id:3,day:"2026-12-10",amount:1.19},{id:4,day:"2026-12-20",amount:99.99},{id:5,day:"2026-12-21",amount:100}];
+  const b=L.splitBills(bills);
+  assert.deepEqual(b.big.map(x=>x.id),[2,5,1]); assert.deepEqual(b.small.map(x=>x.id),[4,3]);
+  near(b.bigTotal+b.smallTotal,1333.67); assert.equal(b.big.length+b.small.length,bills.length);
+});
+test("the small-charges file is a safe spreadsheet",()=>{
+  const csv=L.billsCsv([{day:"2026-12-10",label:'Fee, "bank"',category:"banking",amount:1.19},{day:"2026-12-11",label:"=1+1",category:"other",amount:5}],c=>c.toUpperCase());
+  assert.equal(csv,'Date,Name,Type,Amount\r\n2026-12-10,"Fee, ""bank""",BANKING,1.19\r\n2026-12-11,\'=1+1,OTHER,5.00');
+});

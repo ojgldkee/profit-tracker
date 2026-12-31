@@ -83,6 +83,10 @@ module.exports=function makeFixture(nowIso){
   }
   const today=dayOf(now), ago=n=>dayOf(new Date(now.getTime()-n*86400000));
   const expenses=[{id:"e1",store_id:STORE,day:ago(1),label:"Sample software",category:"software",amount:19.99,variable:false},{id:"e2",store_id:STORE,day:ago(3),label:"Dispute alert",category:"dispute_alert",amount:25,variable:true},{id:"e3",store_id:STORE,day:ago(6),label:"Processor monthly",category:"processing",amount:79,variable:false},{id:"e4",store_id:STORE,day:ago(9),label:"Email tool",category:"email",amount:30,variable:false}];
+  [["Sample AI plan",200,"software","s1"],["Sample research tool",119.9,"software","s2"],["Sample processor access",79,"processing","s3"]].forEach(([label,amount,category,sid],i)=>{
+    for(const d of [ago(12-i),dayOf(new Date(now.getTime()+(18+i)*86400000))]) expenses.push({id:sid+d,store_id:STORE,day:d,label,category,amount,variable:false,notes:"series:"+sid+"|monthly|0"});
+  });
+  expenses.push({id:"b1",store_id:STORE,day:ago(20),label:"Sample setup fee",category:"startup",amount:1000,variable:false},{id:"b2",store_id:STORE,day:ago(5),label:"Bank transaction fee",category:"banking",amount:1.2,variable:false});
   const rules=[]; let rid=0;
   for(const p of Object.values(P)) for(const [u,v] of Object.entries(p.cost)) rules.push({id:"r"+(++rid), store_id:STORE, kind:"qty_cost", label:p.title, value:v, priority:Number(u), active:true});
   const products=Object.values(P).map((p,i)=>({id:"p"+i, store_id:STORE, title:p.title, supplier_cost:null, website_price:p.price[1]}));

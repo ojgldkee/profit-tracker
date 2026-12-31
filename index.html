@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="./type.css?v=57"/>
   <link rel="stylesheet" href="./ads.css?v=4"/>
   <link rel="stylesheet" href="./media.css?v=3"/>
-  <link rel="stylesheet" href="./today.css?v=1"/>
+  <link rel="stylesheet" href="./today.css?v=2"/>
 </head>
 <body>
 <div id="toast"></div>
@@ -388,25 +388,11 @@
 
     <section id="page-expenses" class="page">
       <div class="expense-summary" id="expense-summary"></div>
-      <article class="card fee-card">
-        <div class="card-head"><div><p class="kicker">PROCESSOR</p><h2>3rd-party processing fees</h2></div></div>
-        <p class="muted">MID 1 is the Kurv agreement. The percent is the markup on top of interchange, not the whole card fee. The flat fee is 20¢ discount + 15¢ AVS + 25¢ authorization. Leave the box off while Shopify is still the processor. Check it when this MID is the one charging the orders.</p>
-        <div id="mid-board" class="mid-board"></div>
-        <div class="fee-grid">
-          <label>Percent<input id="fee-percent" type="number" min="0" step="0.01" value="2.90"></label>
-          <label>Flat fee per order<input id="fee-flat" type="number" min="0" step="0.01" value="0.30"></label>
-          <label class="fee-check"><input id="fee-use" type="checkbox"> Use this rate instead of Shopify</label>
-        </div>
-        <div class="fee-actions">
-          <button class="primary" id="save-fees" type="button">Save and apply</button>
-          <button class="secondary" id="recalc-fees" type="button">Recalculate existing orders</button>
-          <button class="secondary" id="fee-off" type="button">Turn custom fees off</button>
-        </div>
-      </article>
+      <div id="expense-list" class="list bill-list"></div>
       <div class="grid2">
         <article class="card">
-          <div class="card-head"><div><p class="kicker">SUBSCRIPTIONS</p><h2>Fees that repeat</h2></div></div>
-          <p class="muted">Shopify, apps, Klaviyo, Reign, a bookkeeper. Weekly, every two weeks, monthly, quarterly, yearly, or your own cycle. One-time bills stay one-time.</p>
+          <div class="card-head"><div><p class="kicker">ADD</p><h2>Add a subscription or bill</h2></div></div>
+          <p class="muted">For something you pay once, like a $500 setup fee, set How often to "One time". $100 or more shows under Big one-time costs. Anything smaller goes in Small charges.</p>
           <div class="preset-row" id="expense-presets">
             <button type="button" data-preset="Shopify plan" data-cat="shopify">Shopify plan</button>
             <button type="button" data-preset="Shopify app" data-cat="shopify_app">Shopify app</button>
@@ -466,7 +452,21 @@
           </form>
         </article>
       </div>
-      <article class="card"><div class="card-head"><div><p class="kicker">ON THE BOOKS</p><h2>Your fees</h2></div></div><p class="muted">Repeating fees show once. Profit counts each bill on the day it lands, for the next year of bills.</p><div id="expense-list" class="list"></div></article>
+      <article class="card fee-card">
+        <div class="card-head"><div><p class="kicker">PROCESSOR</p><h2>3rd-party processing fees</h2></div></div>
+        <p class="muted">MID 1 is the Kurv agreement. The percent is the markup on top of interchange, not the whole card fee. The flat fee is 20¢ discount + 15¢ AVS + 25¢ authorization. Leave the box off while Shopify is still the processor. Check it when this MID is the one charging the orders.</p>
+        <div id="mid-board" class="mid-board"></div>
+        <div class="fee-grid">
+          <label>Percent<input id="fee-percent" type="number" min="0" step="0.01" value="2.90"></label>
+          <label>Flat fee per order<input id="fee-flat" type="number" min="0" step="0.01" value="0.30"></label>
+          <label class="fee-check"><input id="fee-use" type="checkbox"> Use this rate instead of Shopify</label>
+        </div>
+        <div class="fee-actions">
+          <button class="primary" id="save-fees" type="button">Save and apply</button>
+          <button class="secondary" id="recalc-fees" type="button">Recalculate existing orders</button>
+          <button class="secondary" id="fee-off" type="button">Turn custom fees off</button>
+        </div>
+      </article>
     </section>
 
     <section id="page-settings" class="page">
@@ -682,9 +682,9 @@
 
 <script>try{var ptR=localStorage.getItem("pt_range")||"1",ptS=document.getElementById("range-select");if(ptS&&Array.prototype.some.call(ptS.options,function(o){return o.value===ptR}))ptS.value=ptR}catch(e){}</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"></script>
-<script src="./ledger.js?v=1"></script>
+<script src="./ledger.js?v=2"></script>
 <script src="./app.js?v=49"></script>
-<script src="./expenses.js?v=42"></script>
+<script src="./expenses.js?v=43"></script>
 <script src="./economics.js?v=35"></script>
 <script src="./vip.js?v=2"></script>
 <script src="./truth.js?v=52"></script>

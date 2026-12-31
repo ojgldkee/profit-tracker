@@ -98,6 +98,15 @@ function filterRows(rows, url){
         await page.evaluate(()=>{const b=document.querySelector("[data-campaign]");if(b)b.click()});
         await page.waitForTimeout(200);
       }
+      if(name==="expenses"&&hasNew){
+        await page.screenshot({path:path.join(outDir,size+"-expenses-closed.png"),fullPage:true});
+        const [file]=await Promise.all([page.waitForEvent("download"),page.evaluate(()=>{document.getElementById("small-bills").open=true;document.getElementById("small-csv").click()})]);
+        const text=fs.readFileSync(await file.path(),"utf8"), shown=await page.evaluate(()=>document.querySelectorAll("#small-bills .fee-row").length);
+        if(text.trim().split("\r\n").length!==shown+1) problems.push(size+": small charges file does not match the list");
+        await page.evaluate(()=>document.querySelector("#small-bills .fee-edit").click());
+        if(!await page.evaluate(()=>document.getElementById("small-bills").open&&!!document.querySelector("#small-bills .fee-editor"))) problems.push(size+": editing a small charge closed the list");
+        await page.evaluate(()=>document.querySelector(".fee-cancel").click());
+      }
       if(name==="whatif") await page.evaluate(()=>{const s=document.getElementById("wi-product");if(s&&s.options.length>1){s.selectedIndex=1;s.dispatchEvent(new Event("change"))}});
       await page.screenshot({path:path.join(outDir,size+"-"+name+".png"),fullPage:true});
       const wide=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
