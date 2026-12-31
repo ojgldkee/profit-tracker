@@ -1,19 +1,19 @@
-# The Shopify update has not finished since Dec 26 (NOT fixed here, by your rule)
+# The Shopify update keeps getting cut off (NOT fixed here, on purpose)
 
-What the audit found on Dec 30, 2026 (read-only):
+What the read-only audit found:
 
-- `sync_runs` shows 475 Shopify updates in 5 days that ended with "Import interrupted or timed out". The last one that finished was Dec 26, 1:00 AM Pacific.
+- `sync_runs` shows several hundred Shopify updates in a row that ended with "Import interrupted or timed out". None has finished for days.
 - Orders still trickle in because each run saves some orders before it is cut off. But the steps at the end of a run never happen. That is why:
-  - new orders have no product cost on them (Dec 30 showed $12.20 of cost on 29 orders),
-  - some orders have no product rows at all (#1115, #1130),
-  - "last Shopify sync" stays on Dec 26.
+  - new orders have no product cost on them,
+  - some orders have no product rows at all,
+  - "last Shopify sync" stays on the last day a run finished.
 - The Supabase project also shows "Exceeding usage limits" on the free plan. Check that first, it can cause the same cut-offs.
 
 Why it times out (from the code in this repo, the live function may differ a little):
 
 1. Every run re-reads the newest 250 orders, whether or not they changed.
 2. For every product line of every order it does 2 separate database writes, one after another, then deletes and re-inserts the lines.
-3. With about 300 orders that is well over a thousand round trips every 15 minutes, which no longer fits in the time an edge function is allowed.
+3. With a few hundred orders that is well over a thousand round trips every 15 minutes, which no longer fits in the time an edge function is allowed.
 
 The fix, in the live `profit-api` function (`syncShopify`), for whoever deploys it:
 
