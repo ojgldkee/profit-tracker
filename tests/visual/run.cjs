@@ -60,7 +60,13 @@ function filterRows(rows, url){
       if(url.pathname.startsWith("/functions/v1/")){
         let body={}; try{body=JSON.parse(route.request().postData()||"{}")}catch(e){}
         if(body.action==="getStatus") return route.fulfill({json:{store:fx.store,stores:[fx.store],integrations:fx.integrations,runs:fx.runs}});
+        if(body.action==="creativeMedia"&&body.full) return route.fulfill({json:{items:[{id:body.ad_ids[0],kind:"image",image:"https://sample.fbcdn.net/full/"+body.ad_ids[0]+".svg"}]}});
         return route.fulfill({json:{campaigns:[],items:[],ok:true}});
+      }
+      const pic=url.pathname.match(/(media|full)\/(\d+)\./);
+      if(pic){ // saved ad pictures: square, tall, and the broken 1080x64 slice
+        const kind=Number(pic[2].slice(-1)), [w,h]=pic[1]==="full"?[1254,1254]:kind===3?[1080,64]:kind===1?[720,1280]:[1254,1254];
+        return route.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'"><rect width="100%" height="100%" fill="'+(pic[1]==="full"?"#2f7d4f":"#9a4b2f")+'"/><rect x="12" y="12" width="'+(w-24)+'" height="'+(h-24)+'" fill="none" stroke="#fff" stroke-width="16"/></svg>'});
       }
       if(url.pathname.startsWith("/rest/v1/")){
         const table=url.pathname.split("/").pop();
@@ -97,6 +103,12 @@ function filterRows(rows, url){
         await page.screenshot({path:path.join(outDir,size+"-today-top.png")});
         await page.evaluate(()=>{const b=document.querySelector("[data-campaign]");if(b)b.click()});
         await page.waitForTimeout(200);
+      }
+      if(name==="creatives"&&hasNew){
+        await page.waitForTimeout(900);
+        const bad=await page.evaluate(()=>[...document.querySelectorAll("#creative-grid .mc-card")].filter(c=>{const t=c.querySelector(".mc-thumb"),i=t.querySelector("img");return !i||i.naturalWidth/i.naturalHeight>3||Math.abs(t.clientWidth*5/4-t.clientHeight)>2||i.clientHeight>t.clientHeight}).length+"/"+document.querySelectorAll("#creative-grid .mc-card").length);
+        console.log(size+": ad pictures wrong "+bad);
+        if(!/^0\/[1-9]/.test(bad)) problems.push(size+": ad pictures wrong "+bad);
       }
       if(name==="expenses"&&hasNew){
         await page.screenshot({path:path.join(outDir,size+"-expenses-closed.png"),fullPage:true});

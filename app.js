@@ -618,6 +618,46 @@ function paintThumb(el,item){
   }
   fallback();
 }
+/* Some ads use one picture for feeds and another for stories. Facebook then hands over only a sliver of it.
+   When a picture loads far too wide to be an ad, swap in the full one, a few at a time. */
+function isSliver(img){return img.naturalWidth>0&&img.naturalWidth/Math.max(1,img.naturalHeight)>3}
+const fullPictures=new Map(),fullWaiting=[];
+let fullRunning=0;
+function nextFullPicture(){
+  while(fullRunning<3&&fullWaiting.length){fullRunning++;fullWaiting.shift()().finally(()=>{fullRunning--;nextFullPicture()})}
+}
+function fullPicture(account,id){
+  const store=state.store?.id,key=store+"|"+account+"|"+id,hit=fullPictures.get(key);
+  if(hit&&hit.until>Date.now())return hit.url;
+  const url=new Promise(done=>{
+    fullWaiting.push(async()=>{
+      try{
+        const item=(await invokeMeta("creativeMedia",{account_id:account,ad_ids:[id],full:true})).items?.[0];
+        const link=item&&String(item.id)===String(id)?item.image||"":"";
+        if(!link)fullPictures.delete(key);
+        done(link);
+      }catch{fullPictures.delete(key);done("")}
+    });
+  });
+  fullPictures.set(key,{url,until:Date.now()+30*60000});
+  nextFullPicture();
+  return url;
+}
+async function fixSliver(img){
+  const thumb=img.closest(".mc-thumb");
+  if(!thumb||!isSliver(img))return;
+  const [provider,account,id]=String(thumb.dataset.media||"").split("|");
+  thumb.classList.add("mc-loading");
+  let url="";
+  if(!img.dataset.full&&provider==="meta"&&/^\d{5,25}$/.test(id)){img.dataset.full="1";url=await fullPicture(account,id)}
+  if(!img.isConnected)return;
+  if(!url){thumb.classList.remove("mc-loading");const note=document.createElement("span");note.className="mc-nopic";note.textContent="Tap to see this ad";img.replaceWith(note);return}
+  img.referrerPolicy="no-referrer";img.dataset.backup="";
+  img.addEventListener("load",()=>thumb.classList.remove("mc-loading"),{once:true});
+  img.addEventListener("error",()=>{thumb.classList.remove("mc-loading");const note=document.createElement("span");note.className="mc-nopic";note.textContent="Tap to see this ad";img.replaceWith(note)},{once:true});
+  img.src=url;
+}
+document.addEventListener("load",e=>{if(e.target instanceof HTMLImageElement&&e.target.closest(".mc-thumb"))fixSliver(e.target)},true);
 document.addEventListener("error",e=>{
   const img=e.target;
   if(!(img instanceof HTMLImageElement))return;
@@ -691,6 +731,11 @@ async function showMetaAd(ad){
       };
       stage.replaceChildren(img);
     };
+    const shown=stage.querySelector("img");
+    if(item?.image&&shown){
+      const swap=()=>{if(isSliver(shown)&&shown.isConnected&&!shown.dataset.full){shown.dataset.full="1";shown.dataset.backup="";shown.referrerPolicy="no-referrer";shown.src=item.image}};
+      if(shown.complete)swap();else shown.addEventListener("load",swap,{once:true});
+    }
     if(item?.source && !stage.querySelector("img")) showStill();
     if(item?.source){
       const video=document.createElement("video");video.controls=true;video.playsInline=true;video.preload="metadata";video.poster=posterSrc||creativeSrc(ad.ad_id);
