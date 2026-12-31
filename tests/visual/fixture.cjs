@@ -75,7 +75,7 @@ module.exports=function makeFixture(nowIso){
       for(let k=1;k<=3;k++){
         const share=[.55,.3,.15][k-1], spend=r2((lo+rand()*(hi-lo))*share*frac), imp=Math.round(spend*(18+rand()*10)), clicks=Math.round(imp*(.012+rand()*.02*(4-k)/2));
         const purchases=convPer10?Math.max(0,Math.round(spend/10*convPer10*(.4+rand()*1.2)*(k===3?.3:1))):0, value=r2(purchases*aov);
-        ads.push({id:"ad-row-"+(++ad), store_id:STORE, provider:"meta", account_id:"act_1000000000000001", account_name:"Sample Ad Account", day, campaign_id:cid, campaign_name:name, adset_id:cid+"-s1", adset_name:"Broad US 35+", ad_id:cid+"-a"+k, ad_name:["Video hook A","Static B","Video hook C"][k-1],
+        ads.push({id:"ad-row-"+(++ad), store_id:STORE, provider:"meta", account_id:"act_1000000000000001", account_name:"Sample Ad Account", day, campaign_id:cid, campaign_name:name, adset_id:cid+"-s1", adset_name:"Broad US 35+", ad_id:"90000"+cid.slice(1)+k, ad_name:["Video hook A","Static B","Video hook C"][k-1],
           spend, impressions:imp, clicks:Math.round(clicks*1.3), purchases, purchase_value:value, platform_roas:spend?value/spend:0, currency:"USD", source:"api", updated_at:iso(now.getTime()-7*60000),
           raw:{date_start:day, actions:[{action_type:"link_click",value:String(clicks)},{action_type:"offsite_conversion.fb_pixel_purchase",value:String(purchases)}], action_values:[{action_type:"offsite_conversion.fb_pixel_purchase",value:String(value)}]}});
       }

@@ -43,3 +43,10 @@ body .mc-open,#page-ads .mc-open{display:inline-block;vertical-align:middle;widt
 .mc-options{margin:14px 0;justify-content:start;gap:6px}
 .mc-side a{color:#8ac2ff}
 @media(max-width:720px){.mc-layout{grid-template-columns:1fr}.mc-stage{height:auto}.mc-side{max-height:none}.mc-head input{width:100%}}
+
+/* Ad pictures page: every ad gets the same box, with the whole picture inside it. */
+#creative-grid .mc-thumb{aspect-ratio:4/5;flex:none;overflow:hidden;display:block}
+#creative-grid .mc-thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:none}
+.mc-thumb.mc-loading img{opacity:0}
+.mc-nopic{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:6px;font-size:14px;color:#a9c4e9}
+.mc-open .mc-nopic{font-size:0}
