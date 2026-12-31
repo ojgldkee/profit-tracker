@@ -398,6 +398,24 @@
     return {label:"Keep", tone:"good", reason:(n(c.profit)>=0?"Making money on the first sale.":"Making money once VIP counts.")+guess};
   }
 
+  /* The "What to do" cell on All ads. c is a campaignTable row (or null when it never spent). status is Facebook's.
+     A campaign that is already off gets its final result, never "Turn off". */
+  function adVerdict(c, status, today){
+    const live=status==="ACTIVE" || ((!status||status==="UNKNOWN") && !!(c&&c.on));
+    if(!c) return {label:live?"New":"Never ran", tone:"none", rank:4, when:live?"No spend yet":"", profit:null, guess:false, costMissing:false, reason:""};
+    const missing=!!c.costMissing, profit=missing?null:c.life.profitWithVip, guess=profit!=null&&c.life.expectedVip>0.004;
+    const base={profit, guess, costMissing:missing, reason:c.reason};
+    if(!live){
+      const lost=profit!=null?profit<0:c.life.purchases<=0;
+      const known=profit!=null||c.life.purchases<=0;
+      return Object.assign(base,{label:!known?"Can't tell":lost?"Lost money":"Made money", tone:!known?"warn":lost?"bad":"good", rank:!known?6:lost?7:5, when:"Last spent", day:c.last, reason:""});
+    }
+    const decide=addDays(c.first,RULES.decisionDays-1), rank={"Turn off":1,"Watch":2,"Keep":3}[c.label];
+    if(c.label==="Turn off") return Object.assign(base,{label:c.label, tone:c.tone, rank, when:"Now, day "+c.ageDays});
+    if(today<decide) return Object.assign(base,{label:c.label, tone:c.tone, rank, when:"Day "+c.ageDays+", decide", day:decide});
+    return Object.assign(base,{label:c.label, tone:c.tone, rank, when:"Day "+c.ageDays});
+  }
+
   /* ---------- campaigns joined to real orders ---------- */
   /* Real money by product for a span of days: what each order kept before ads. */
   function productMargins(ledger, start, end){
@@ -618,5 +636,5 @@
     packMultiplier, unitsOf, tierCost, orderCost, feeFor, BIG_BILL, splitBills, billsCsv,
     txPaid, txIsSub, txBack, matchPayments, matchRefunds,
     buildLedger, totals, legacyDailyRows, vipMoney, subProduct, vipByProduct, expectedVip,
-    linkClicks, groupAds, campaignLabel, productMargins, vipPaidByProduct, campaignTable, orderEconomics, whatIf, goalPace, trustCheck, compareCosts};
+    linkClicks, groupAds, campaignLabel, adVerdict, productMargins, vipPaidByProduct, campaignTable, orderEconomics, whatIf, goalPace, trustCheck, compareCosts};
 });

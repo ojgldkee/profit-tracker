@@ -1,4 +1,4 @@
-/* Products, VIP by product, Test board, What-if, January goal and Trust check.
+/* Products, VIP by product, the What-if box on All ads, January goal and Trust check.
    Built only from rows the app already has. Nothing here saves or changes anything. */
 (function(){
   const L=PTLedger, F=PT.fmt, {usd, usd0, x2, pc, when, niceDay}=F;
@@ -83,27 +83,6 @@
       +'</div><p class="pt-note">All time, from Reign. VIP money is only what really went through'+(prices?" ("+prices+")":"")+', less voids and refunds. A product is the one the customer bought when the trial started. "Failed charges" counts buyers whose trial ended and whose card did not go through. Expected VIP is a guess and is never added to real money.</p></article>';
   }
 
-  /* ---------- Test board ---------- */
-  function paintTests(){
-    const root=$("pt-tests"); if(!root || !active("tests")) return;
-    const v=PT.compute(); if(!v || PT.partial){root.innerHTML=wait("Loading tests…");return}
-    const rows=v.campaigns.slice().sort((a,b)=>(b.on-a.on)||(a.on?a.first.localeCompare(b.first)*-1:b.last.localeCompare(a.last)));
-    if(!rows.length){root.innerHTML='<p class="pt-note">No tests yet.</p>';return}
-    const line=c=>{
-      const decide=L.addDays(c.first,L.RULES.decisionDays-1);
-      const running=c.on?c.ageDays:Math.max(1,L.daysBetween(c.first,c.last)+1);
-      const due=!c.on?'<span class="pt-soft">Stopped '+niceDay(c.last)+'</span>':(c.label==="Turn off"&&c.life.purchases<=0?'<b class="bad">Now</b>':(v.today>=decide?'<b class="warn">Now</b><small>day 7 was '+niceDay(decide)+'</small>':'<b>'+niceDay(decide)+'</b><small>in '+L.daysBetween(v.today,decide)+' day'+(L.daysBetween(v.today,decide)===1?"":"s")+'</small>'));
-      const result=c.life.purchases+' sale'+(c.life.purchases===1?"":"s")+(c.life.cpa!=null?' · CPA '+usd(c.life.cpa):"")+(c.breakevenCpa!=null?' vs '+usd(c.breakevenCpa)+' breakeven':"")
-        +(c.costMissing?' · '+miss:(c.life.profitWithVip!=null?' · '+usd(c.life.profitWithVip)+' with VIP'+(c.life.expectedVip>0?" (part guess)":""):""));
-      return '<div class="pt-trow"><span class="pt-vname"><b>'+esc(PT.shortName(c.name))+'</b><small>'+esc(c.product||"no product matched")+'</small></span><span data-l="Days running">'+running+'</span><span data-l="Spent so far">'+usd(c.life.spend)+'</span><span data-l="Result" class="pt-wide"><span class="pt-badge '+c.tone+'">'+esc(c.label)+'</span><small>'+result+'</small></span><span data-l="Decide">'+due+'</span></div>';
-    };
-    const on=rows.filter(c=>c.on), off=rows.filter(c=>!c.on);
-    const table=list=>'<div class="pt-ttable"><div class="pt-trow pt-thead"><span>Test</span><span>Days running</span><span>Spent so far</span><span>Result</span><span>Decide</span></div>'+list.map(line).join("")+'</div>';
-    root.innerHTML='<article class="card"><div class="pt-cardhead"><h3>Running now</h3><small>'+on.length+' test'+(on.length===1?"":"s")+'</small></div>'+(on.length?table(on):'<p class="pt-note">Nothing is spending right now.</p>')+'</article>'
-      +(off.length?'<article class="card"><div class="pt-cardhead"><h3>Finished</h3><small>'+off.length+'</small></div>'+table(off)+'</article>':"")
-      +'<p class="pt-note">Each Facebook campaign is one test. Decide on day 7, or right away at $'+L.RULES.stopLossSpend+' spent with no sale. Spend and sales are whole-life numbers from Facebook. "With VIP" adds real VIP money, plus expected VIP where trials are still running (a guess).</p>';
-  }
-
   /* ---------- What-if ---------- */
   function fillWhatIfProducts(v){
     const sel=$("wi-product"); if(!sel || sel.dataset.filled===String(PT.win.loadedAt)) return;
@@ -136,7 +115,7 @@
       +t("Fee (guess)",usd(w.fee),"8.7% + $0.30")+'</div>';
   }
   function paintWhatIf(){
-    if(!active("whatif")) return;
+    if(!active("ads")) return;
     const v=PT.compute(); if(v && !PT.partial) fillWhatIfProducts(v);
     if(!$("wi-out").innerHTML) calcWhatIf();
   }
@@ -216,5 +195,5 @@
   }
 
   $("pt-product-search")?.addEventListener("input",paintProducts);
-  window.PTPages={paint(){paintProducts(); paintVip(); paintTests(); paintWhatIf(); paintGoal(); paintTrust()}, productCards};
+  window.PTPages={paint(){paintProducts(); paintVip(); paintWhatIf(); paintGoal(); paintTrust()}, productCards};
 })();

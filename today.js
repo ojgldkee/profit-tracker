@@ -350,7 +350,7 @@
         +'<span class="pt-campname"><b>'+esc(shortName(c.name))+'</b>'+badge(c)+'<small>'+esc(c.reason)+'</small><small class="pt-soft">Day '+c.ageDays+(c.on?"":" · not spending now")+(c.product?" · "+esc(c.product):" · no product matched")+'</small></span>'
         +cell("Spend",usd(c.spend))+cell("Sales",usd(c.sales))+cell("CPA",usd(c.cpa))+cell("Breakeven CPA",c.costMissing?'<em class="pt-miss">cost missing</em>':usd(c.breakevenCpa))+cell("ROAS",x2(c.roas))+cell("ROAS with VIP",x2(c.roasWithVip))+cell("Profit",profit)
         +'</button>'+(open?'<div class="pt-campbody"><p class="pt-note">Whole life of this campaign: '+usd(c.life.spend)+' spent, '+c.life.purchases+' sale'+(c.life.purchases===1?"":"s")+(c.life.profit!=null?', '+usd(c.life.profit)+' before VIP, '+usd(c.life.vipPaid)+' VIP paid'+(c.life.expectedVip>0?', '+usd(c.life.expectedVip)+' VIP expected (a guess)':""):"")+'. The label uses these whole-life numbers.</p>'+adRows(c,v)+'</div>':"")+'</div>';
-    }).join("")+'</div><p class="pt-note">Sales, CPA and ROAS are what Facebook reports. Breakeven CPA and Profit use real Shopify orders of that product, your saved costs and fees. The app only suggests Keep, Watch or Turn off. It never changes an ad.'+(off.length?" "+off.length+" older campaign"+(off.length===1?"":"s")+" with no spend in these dates are on the Tests page.":"")+'</p>';
+    }).join("")+'</div><p class="pt-note">Sales, CPA and ROAS are what Facebook reports. Breakeven CPA and Profit use real Shopify orders of that product, your saved costs and fees. The app only suggests Keep, Watch or Turn off. It never changes an ad.'+(off.length?" "+off.length+" older campaign"+(off.length===1?"":"s")+" with no spend in these dates are on All ads, under All campaigns.":"")+'</p>';
   }
   document.addEventListener("click",e=>{
     const camp=e.target.closest("[data-campaign]");
@@ -393,10 +393,11 @@
   const legacyRender=render;
   render=function(){legacyRender(); PT.paintAll()};
 
-  const TITLES={today:["TODAY","Today"],products2:["PRODUCTS","Products"],vip:["VIP","VIP by product"],tests:["TESTS","Test board"],whatif:["WHAT-IF","What-if calculator"],goal:["GOAL","January goal"],trust:["TRUST CHECK","Trust check"],
+  const TITLES={today:["TODAY","Today"],products2:["PRODUCTS","Products"],vip:["VIP","VIP by product"],goal:["GOAL","January goal"],trust:["TRUST CHECK","Trust check"],
     overview:["OLDER PAGE","Overview"],profit:["MONEY","Profit detail"],ads:["ADS","All ads"],creatives:["ADS","Ad pictures"],customers:["BUYERS","Customers"],subscriptions:["VIP","Subscriptions"],payments:["MONEY","Payments"],planning:["MONEY","Planning"],orders:["MONEY","Orders"],products:["COSTS","Product costs"],expenses:["MONEY","Bills"],settings:["SETUP","Settings"]};
   const legacyOpen=openPage;
   openPage=function(page){
+    if(page==="tests"||page==="whatif") page="ads"; /* both now live on All ads */
     legacyOpen(page);
     const t=TITLES[page];
     if(t){$("page-kicker").textContent=t[0]; $("page-title").textContent=page==="today"?rangeName():t[1]}
