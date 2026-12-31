@@ -326,3 +326,12 @@ test("the older pages get the same corrected day totals",()=>{
   near(r.ad_spend,30); near(r.expenses,5); near(r.contribution_profit,t.profit); near(r.gross_sales+r.shipping_revenue-r.refunds,r.net_revenue);
   assert.equal(r.orders,1); assert.equal(r.shopify_orders,2);
 });
+
+test("a void is only matched to an order from the same day, a later refund to the older order",()=>{
+  const older=order({net_revenue:0,refunds:39.99,created_at:"2026-12-29T09:01:00Z"}), sameDay=order({net_revenue:0,refunds:39.99,created_at:"2026-12-30T09:01:00Z"});
+  const led=L.buildLedger({tz:TZ, costTable:{}, orders:[older,sameDay], items:[item(older.id,"vip_initial",1),item(sameDay.id,"vip_initial",1)],
+    reignTx:[tx({type:"void",subscription_type:"initial",amount_cents:3999,created_at:"2026-12-30T09:10:00Z"}),tx({type:"refund",subscription_type:"initial",amount_cents:3999,created_at:"2026-12-30T17:00:00Z"})]});
+  const d29=L.totals(led,"2026-12-29","2026-12-29"), d30=L.totals(led,"2026-12-30","2026-12-30");
+  assert.equal(d29.vipCharges,1); assert.equal(d29.vipVoided,0); near(d29.fees,39.99*0.087+0.3);
+  assert.equal(d30.vipCharges,0); assert.equal(d30.vipVoided,1); near(d30.fees,0); near(d30.refunds,79.98);
+});

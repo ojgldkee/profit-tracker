@@ -155,7 +155,8 @@
     const sorted=(orders||[]).filter(o=>n(o.refunds)>0.004).sort((a,b)=>time(a.created_at)-time(b.created_at));
     for(const o of sorted){
       const amount=cents(o.refunds), at=time(o.created_at);
-      const hit=pool.find(p=>!p.used && n(p.t.amount_cents)===amount && p.at>=at-120000);
+      // A void only happens before the charge settles, so it must be within a day of the order. A refund can come any time later.
+      const hit=pool.find(p=>!p.used && n(p.t.amount_cents)===amount && p.at>=at-120000 && (p.t.type!=="void" || p.at-at<=86400000));
       if(hit){hit.used=true; out.set(o.id,{at:hit.t.created_at, kind:hit.t.type})}
     }
     return out;
