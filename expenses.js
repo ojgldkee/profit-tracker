@@ -110,13 +110,11 @@
     const sameSchedule = current && current.kind==="series" && how===current.cadence && day===(current.day||day) && String(Number(current.every)||0)===String(Number(everyDays)||0);
     if(current && current.kind==="once" && how==="once"){
       const patch = {label, amount, category, day};
-      const direct = await sb.from("expenses").update(patch).eq("store_id", state.store.id).eq("id", current.id);
-      if(direct.error) await invoke("updateExpense", {id:current.id, ...patch});
+      await invoke("updateExpense", {id:current.id, ...patch});
       toast("Bill updated");
     }else if(sameSchedule){
       const patch = {label, amount, category};
-      const direct = await sb.from("expenses").update(patch).eq("store_id", state.store.id).like("notes", "series:"+current.id+"|%");
-      if(direct.error) await invoke("updateExpense", {series_id:current.id, ...patch});
+      await invoke("updateExpense", {series_id:current.id, from:storeToday(), ...patch});
       toast("Subscription updated");
     }else{
       if(current) await wipe(current.kind, current.id);
@@ -135,19 +133,18 @@
       }
     }
   }
-  async function wipe(kind, id){
-    if(kind==="series"){
-      const direct = await sb.from("expenses").delete().eq("store_id", state.store.id).like("notes", "series:"+id+"|%");
-      if(direct.error) await invoke("deleteExpense", {series_id:id});
-      return;
-    }
-    const direct = await sb.from("expenses").delete().eq("store_id", state.store.id).eq("id", id);
-    if(direct.error) await invoke("deleteExpense", {id});
+  /* The server does the removing and says so if nothing matched. after: keep bills up to that day, they were really paid. */
+  async function wipe(kind, id, after){
+    await invoke("deleteExpense", kind==="series" ? {series_id:id, ...(after?{after}:{})} : {id});
   }
+  let armed = null, armedTimer = 0;
+  function paintBills(){renderExpenses(state.store?.currency||"USD")}
 
   renderExpenses = function(c){
     const box = $("expense-summary");
-    const {series, once} = groups();
+    const {series:every, once} = groups(), now = storeToday();
+    /* A subscription with no bill left to come is stopped. Its old bills still count. */
+    const series = every.filter(s=>s.days.some(d=>d>=now)), stopped = every.filter(s=>!s.days.some(d=>d>=now));
     const start = isoStart(state.range);
     const end = rangeEnd();
     const allInRange = (state.expenses||[]).filter(x=>x.day>=start&&x.day<=end).reduce((n,x)=>n+(Number(x.amount)||0),0);
@@ -163,13 +160,14 @@
         +tile("All bills in these dates",allInRange,"Everything counted in profit");
     }
     const today = storeToday();
-    const row = (item, sub)=>feeBlock('<div class="list-row fee-row"><div><b>'+esc(item.label)+'</b><small>'+esc(sub)+'</small></div><div class="fee-side"><b>'+money(item.amount,c)+'</b><button type="button" class="fee-edit" data-kind="'+item.kind+'" data-id="'+esc(item.id)+'">Edit</button><button type="button" class="fee-remove" data-kind="'+item.kind+'" data-id="'+esc(item.id)+'">Remove</button></div></div>', item);
-    const subs = series.slice().sort((a,b)=>monthlyOf(b.amount,b.cadence,b.every)-monthlyOf(a.amount,a.cadence,a.every)).map(s=>{
+    const row = (item, sub)=>feeBlock('<div class="list-row fee-row"><div><b>'+esc(item.label)+'</b><small>'+esc(sub)+'</small></div><div class="fee-side"><b>'+money(item.amount,c)+'</b><button type="button" class="fee-edit" data-kind="'+item.kind+'" data-id="'+esc(item.id)+'">Edit</button><button type="button" class="fee-remove'+(armed===item.kind+item.id?" sure":"")+'" data-kind="'+item.kind+'" data-id="'+esc(item.id)+'">'+(armed===item.kind+item.id?"Tap again to remove":"Remove")+'</button></div></div>', item);
+    const subRow = s=>{
       const days = s.days.slice().sort();
       const next = days.find(d=>d>=today);
       return row({kind:"series", id:s.id, label:s.label, amount:s.amount, category:s.category, cadence:s.cadence, every:s.every, day:days[0]||""},
         cadenceText(s.cadence, s.every)+" · "+niceCat(s.category)+" · "+(next?"next "+next:"last bill "+(days[days.length-1]||"")+", no next bill saved"));
-    }).join("");
+    };
+    const subs = series.slice().sort((a,b)=>monthlyOf(b.amount,b.cadence,b.every)-monthlyOf(a.amount,a.cadence,a.every)).map(subRow).join("");
     const single = x=>row({kind:"once", id:x.id, label:x.label, amount:x.amount, category:x.category, cadence:"once", day:x.day}, x.day+" · "+niceCat(x.category));
     const list = $("expense-list");
     if(!list) return;
@@ -177,6 +175,7 @@
     const open = editingSmall || !!$("small-bills")?.open;
     const head = (title,note)=>'<div class="bill-head"><h2>'+title+'</h2><small>'+note+'</small></div>';
     list.innerHTML = '<article class="card">'+head("Subscriptions",money(burn,c)+" a month")+(subs||'<div class="empty">No subscriptions yet. Add one below.</div>')+'</article>'
+      +(stopped.length?'<details class="card small-bills" id="stopped-bills"'+($("stopped-bills")?.open?" open":"")+'><summary><span><b>Stopped</b><small>'+stopped.length+' with no next bill. What you already paid still counts.</small></span></summary><div class="small-body">'+stopped.map(subRow).join("")+'</div></details>':"")
       +'<article class="card">'+head("Big one-time costs","$"+PTLedger.BIG_BILL+" or more · "+money(bigTotal,c))+(big.map(single).join("")||'<div class="empty">None yet. Add one below and pick "One time".</div>')+'</article>'
       +'<details class="card small-bills" id="small-bills"'+(open?" open":"")+'><summary><span><b>Small charges</b><small>'+small.length+' one-time charge'+(small.length===1?"":"s")+' under $'+PTLedger.BIG_BILL+' · '+money(smallTotal,c)+(alerts.length?' · includes '+alerts.length+' dispute alert'+(alerts.length===1?"":"s")+' ('+money(alertTotal,c)+')':"")+'</small></span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></summary>'
       +'<div class="small-body"><button type="button" class="secondary" id="small-csv"'+(small.length?"":" disabled")+'><i class="fa-solid fa-download"></i> Download as a spreadsheet</button>'+(small.map(single).join("")||'<div class="empty">No small charges.</div>')+'</div></details>'
@@ -206,14 +205,25 @@
       return;
     }
     const name = kind==="series" ? (groups().series.find(x=>x.id===id)?.label||"this bill") : ((state.expenses||[]).find(x=>String(x.id)===String(id))?.label||"this bill");
-    if(!confirm("Remove "+name+"? This takes it off the books.")) return;
+    /* Two taps instead of a browser pop-up. Chrome can silently block pop-ups, and then the button looks dead. */
+    clearTimeout(armedTimer);
+    if(armed!==kind+id){
+      armed = kind+id;
+      armedTimer = setTimeout(()=>{armed=null; paintBills()}, 6000);
+      paintBills();
+      return;
+    }
+    armed = null;
+    removeBtn.disabled = true; removeBtn.textContent = "Removing…";
     try{
-      await wipe(kind, id);
+      const today = storeToday(), days = kind==="series" ? (groups().series.find(x=>x.id===id)?.days||[]) : [];
+      const keepPast = days.some(d=>d<=today) && days.some(d=>d>today);
+      await wipe(kind, id, keepPast?today:"");
       if(openEdit && openEdit.id===id) openEdit = null;
-      toast("Bill removed");
       await loadData();
       render();
-    }catch(err){ toast(err.message||"Could not remove that bill","bad"); }
+      toast(keepPast ? name+" stopped. Bills you already paid still count." : name+" removed");
+    }catch(err){ paintBills(); toast("Not removed: "+(err.message||"try again"),"bad"); }
   });
   list?.addEventListener("click", (e)=>{
     if(!e.target.closest(".fee-cancel")) return;

@@ -61,6 +61,11 @@ function filterRows(rows, url){
         let body={}; try{body=JSON.parse(route.request().postData()||"{}")}catch(e){}
         if(body.action==="getStatus") return route.fulfill({json:{store:fx.store,stores:[fx.store],integrations:fx.integrations,runs:fx.runs}});
         if(body.action==="creativeMedia"&&body.full) return route.fulfill({json:{items:[{id:body.ad_ids[0],kind:"image",image:"https://sample.fbcdn.net/full/"+body.ad_ids[0]+".svg"}]}});
+        if(body.action==="deleteExpense"){
+          const hit=x=>body.series_id?String(x.notes||"").startsWith("series:"+body.series_id+"|")&&(!body.after||x.day>body.after):String(x.id)===String(body.id);
+          const n=fx.tables.expenses.filter(hit).length; fx.tables.expenses=fx.tables.expenses.filter(x=>!hit(x));
+          return route.fulfill(n?{json:{ok:true,removed:n}}:{status:404,json:{error:"That bill was not found, so nothing was removed."}});
+        }
         if(body.action==="campaignStatus"){
           const seen=new Map(); for(const r of fx.tables.ad_daily) seen.set(r.campaign_id,{provider:"meta",account_id:r.account_id,campaign_id:r.campaign_id,campaign_name:r.campaign_name,status:"ACTIVE"});
           const list=[...seen.values()]; list[list.length-1].status="PAUSED";
@@ -124,6 +129,18 @@ function filterRows(rows, url){
         await page.evaluate(()=>document.querySelector("#small-bills .fee-edit").click());
         if(!await page.evaluate(()=>document.getElementById("small-bills").open&&!!document.querySelector("#small-bills .fee-editor"))) problems.push(size+": editing a small charge closed the list");
         await page.evaluate(()=>document.querySelector(".fee-cancel").click());
+        const before=fx.tables.expenses.slice(), target=await page.evaluate(()=>{document.body.classList.add("is-loading");const b=document.querySelector("#expense-list article .fee-remove");return {id:b.dataset.id,label:b.closest(".fee-row").querySelector("b").textContent}});
+        const sel='.fee-remove[data-id="'+target.id+'"]';
+        await page.click(sel); const asked=await page.textContent(sel);
+        if(fx.tables.expenses.length!==before.length||!/again/.test(asked)) problems.push(size+": Remove did not ask first");
+        await page.click(sel); await page.waitForTimeout(1500);
+        await page.evaluate(()=>document.body.classList.remove("is-loading"));
+        const today=NOW.slice(0,10), rows=before.filter(x=>String(x.notes||"").startsWith("series:"+target.id+"|")), left=fx.tables.expenses.filter(x=>rows.some(r=>r.id===x.id));
+        const inList=await page.evaluate(id=>!!document.querySelector('#expense-list article .fee-remove[data-id="'+id+'"]'),target.id);
+        console.log(size+": removed "+target.label+", bills "+rows.length+" -> "+left.length);
+        if(inList||left.some(x=>x.day>today)||left.length!==rows.filter(x=>x.day<=today).length) problems.push(size+": Remove did not work");
+        await page.screenshot({path:path.join(outDir,size+"-expenses-removed.png"),fullPage:true});
+        fx.tables.expenses=before;
       }
       if(name==="ads"&&hasNew){
         await page.waitForTimeout(400);
