@@ -22,7 +22,7 @@
     return new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZone:storeZone()}).format(new Date(iso));
   };
   const niceDay=day=>new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",timeZone:"UTC"}).format(new Date(day+"T12:00:00Z"));
-  const rangeName=()=>state.range<=1?"Today":state.range===7?"Last 7 days":state.range===30?"Last 30 days":state.range===90?"Last 3 months":state.range===365?"Last year":"All time";
+  const rangeName=()=>state.range===YESTERDAY?"Yesterday":state.range<=1?"Today":state.range===7?"Last 7 days":state.range===30?"Last 30 days":state.range===90?"Last 3 months":state.range===365?"Last year":"All time";
   PT.fmt={usd, usd0, x2, pc, when, niceDay, rangeName};
 
   /* ---------- loading (read only) ---------- */
@@ -110,7 +110,7 @@
     const today=storeToday();
     const monthStart=today.slice(0,8)+"01";
     const monthDays=Math.max(1,L.daysBetween(monthStart,today)+1);
-    const extended=state.range>=3000?null:Math.max(state.range*2,30,monthDays,45);
+    const extended=state.range>=3000?null:Math.max(rangeDays()*2,30,monthDays,45);
     if(extended==null) return "0001-01-01";
     let start=shiftDate(today,-(extended-1));
     if(today>=GOAL.start && GOAL.start<start) start=GOAL.start;
@@ -157,10 +157,10 @@
     const all=L.legacyDailyRows(PT.ledger, PT.win.since==="0001-01-01"?"0001-01-01":PT.win.since, today, state.store.id);
     if(!all.length && (state.dailyAll||[]).length) return;
     state.dailyAll=all;
-    state.daily=all.filter(x=>x.day>=currentStart&&x.day<=today);
+    state.daily=all.filter(x=>x.day>=currentStart&&x.day<=rangeEnd());
     if(state.range>=3000) state.previousDaily=[];
     else{
-      const prevEnd=shiftDate(currentStart,-1), prevStart=shiftDate(currentStart,-state.range);
+      const prevEnd=shiftDate(currentStart,-1), prevStart=shiftDate(currentStart,-rangeDays());
       state.previousDaily=all.filter(x=>x.day>=prevStart&&x.day<=prevEnd);
     }
     const byId=new Map(PT.ledger.rows.map(r=>[r.id,r]));
@@ -196,21 +196,21 @@
   PT.compute=function(){
     if(!PT.ledger) return null;
     if(PT.view && PT.view.range===state.range && PT.view.stamp===PT.win.loadedAt) return PT.view;
-    const today=storeToday(), start=state.range>=3000?(PT.win.since==="0001-01-01"?([...PT.ledger.days.keys()].sort()[0]||today):PT.win.since):isoStart(state.range);
-    const t=L.totals(PT.ledger,start,today);
+    const today=storeToday(), end=rangeEnd(), start=state.range>=3000?(PT.win.since==="0001-01-01"?([...PT.ledger.days.keys()].sort()[0]||today):PT.win.since):isoStart(state.range);
+    const t=L.totals(PT.ledger,start,end);
     const titles=knownTitles();
-    const view={range:state.range, stamp:PT.win.loadedAt, start, end:today, today, t, knownTitles:titles};
+    const view={range:state.range, stamp:PT.win.loadedAt, start, end, today, t, knownTitles:titles};
     PT.view=view;
     if(state.range<3000){
-      const prevEnd=shiftDate(start,-1), prevStart=shiftDate(start,-state.range);
+      const prevEnd=shiftDate(start,-1), prevStart=shiftDate(start,-rangeDays());
       view.prev=prevStart>=PT.win.since?L.totals(PT.ledger,prevStart,prevEnd):null;
     }
-    view.vip=L.vipMoney(PT.win.reignTx, storeZone(), start, today);
+    view.vip=L.vipMoney(PT.win.reignTx, storeZone(), start, end);
     view.vipRows=PT.win.reignSubs?L.vipByProduct(PT.win.reignSubs, PT.win.reignTx, new Date(), titles):[];
     const ended=view.vipRows.reduce((s,r)=>s+r.ended,0), paid=view.vipRows.reduce((s,r)=>s+r.paid,0), running=view.vipRows.reduce((s,r)=>s+r.running,0);
     view.vipAll={ended, paid, running, payRate:ended>0?paid/ended:null, expected:L.expectedVip(running, ended>0?paid/ended:null, L.VIP.price)};
     view.campaigns=PT.partial?[]:L.campaignTable({ads:PT.win.ads, ledger:PT.ledger, subs:PT.win.reignSubs||[], reignTx:PT.win.reignTx,
-      start, end:today, today, now:new Date(), productOf, knownTitles:titles});
+      start, end, today, now:new Date(), productOf, knownTitles:titles});
     view.alerts=alerts(view);
     return view;
   };
@@ -222,8 +222,10 @@
     const okRun=(state.runs||[]).filter(r=>r.provider==="shopify"&&r.status==="success").map(r=>r.finished_at||r.started_at).sort().pop();
     const shopifyOk=[shop?.last_sync_at, okRun, state.store?.last_shopify_sync_at].filter(Boolean).sort().pop()||null;
     const lastOrder=(PT.win?.orders||[]).map(o=>o.created_at).sort().pop()||null;
-    const adsUpdate=(PT.win?.ads||[]).map(a=>a.updated_at).filter(Boolean).sort().pop()||state.freshness?.latest_ad_update_at||null;
-    return {shopifyOk, lastOrder, adsUpdate, reign:reign?.last_sync_at||null, haveShopify:!!shop, haveMeta:!!integration("meta"), haveReign:!!reign};
+    const fromRows=(PT.win?.ads||[]).map(a=>a.updated_at).filter(Boolean).sort().pop(), newest=Math.max(Date.parse(fromRows||0)||0, adsCheckedAt()||0);
+    const adsUpdate=newest?new Date(newest).toISOString():null;
+    const check=(state.runs||[]).filter(r=>r.provider==="shopify"&&r.details?.check).sort((a,b)=>String(b.started_at).localeCompare(String(a.started_at)))[0]?.details.check||null;
+    return {shopifyOk, check, lastOrder, adsUpdate, reign:reign?.last_sync_at||null, haveShopify:!!shop, haveMeta:!!integration("meta"), haveReign:!!reign};
   };
   function alerts(view){
     const out=[], t=view.t, u=PT.updated(), hours=iso=>iso?(Date.now()-new Date(iso).getTime())/3600000:null;

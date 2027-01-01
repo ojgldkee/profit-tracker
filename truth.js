@@ -11,7 +11,7 @@
   function inRange(iso){
     if(!iso) return false;
     const day=new Intl.DateTimeFormat("en-CA",{timeZone:storeZone(),year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(iso));
-    return day>=isoStart(state.range)&&day<=storeToday();
+    return day>=isoStart(state.range)&&day<=rangeEnd();
   }
   function qtyStorageKey(){return "pt_qty_cost_"+(state.store?.id||"none")}
   function readLocalQty(){
@@ -33,7 +33,7 @@
       res=await readAllRows(sb.from("order_items").select("product_title,variant_title,quantity,gross_sales,discounts,refunds,orders!inner(id,store_id,order_name,created_at,net_revenue,refunds,financial_status,is_test)").eq("orders.store_id",state.store.id).gte("orders.created_at",start).order("id"));
     }
     requireRead(res,"order line items");
-    if(!res.error){state.lineItemsLoaded=true;state.lineItems=(res.data||[]).filter(li=>!truthy(li.orders?.is_test));}
+    if(!res.error){state.lineItemsLoaded=true;state.lineItems=(res.data||[]).filter(li=>!truthy(li.orders?.is_test)&&inRange(li.orders?.created_at));}
     const rules=await readAllRows(sb.from("cost_rules").select("id,kind,label,value,priority,active").eq("store_id",state.store.id).eq("active",true).order("id"));
     requireRead(rules,"cost rules");
     if(!rules.error && rules.data){
@@ -642,7 +642,7 @@
     const notes=[];
     const connected=(state.integrations||[]).filter(x=>x.status==="connected" && ["meta","tiktok","google"].includes(x.provider));
     const providers=connected.length?connected.map(x=>x.provider):["meta"];
-    const start=isoStart(state.range), end=storeToday();
+    const start=isoStart(state.range), end=rangeEnd();
     const orderDays=new Set((state.orders||[]).map(o=>new Intl.DateTimeFormat("en-CA",{timeZone:storeZone(),year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(o.created_at))));
     const days=[...orderDays].filter(day=>day>=start&&day<=end).sort();
     for(const provider of providers){
@@ -691,8 +691,8 @@
     return month+" "+Number(parts[2]||0);
   }
   function salesSeries(){
-    const end=storeToday();
-    const start=isoStart(Math.min(Math.max(state.range,1),3650));
+    const end=rangeEnd();
+    const start=state.range===YESTERDAY?end:isoStart(Math.min(Math.max(state.range,1),3650));
     const byDay=Object.fromEntries((state.daily||[]).map(row=>[String(row.day).slice(0,10), n(row.net_revenue)]));
     for(const order of state.orders||[]){
       const day=orderDay(order);
@@ -720,7 +720,7 @@
         const stamp=zonedStamp(o.created_at);
         if(stamp.hour>=0 && stamp.hour<24) values[stamp.hour]+=shopifySales(o);
       });
-      const nowHour=zonedStamp(new Date().toISOString()).hour;
+      const nowHour=state.range===YESTERDAY?23:zonedStamp(new Date().toISOString()).hour;
       points=values.slice(0, Math.max(1, nowHour+1)).map((value,hour)=>({label:hour===0?"12a":hour<12?hour+"a":hour===12?"12p":(hour-12)+"p", value}));
     }else points=salesSeries();
     if(!points.length || points.every(point=>point.value<=0)) return '<div class="empty">No sales in this range yet.</div>';
@@ -743,7 +743,7 @@
       +dots+axis+'</svg><p class="chart-note">Highest '+esc(peak.label)+' · '+money(peak.value,currency)+'</p>';
   }
   function expenseBreakdown(s){
-    const start=isoStart(state.range), end=storeToday();
+    const start=isoStart(state.range), end=rangeEnd();
     const inRange=(state.expenses||[]).filter(x=>x.day>=start&&x.day<=end);
     const startup=inRange.filter(x=>x.category==="startup").reduce((total,x)=>total+n(x.amount),0);
     const alerts=inRange.filter(x=>x.category==="dispute_alert").reduce((total,x)=>total+n(x.amount),0);

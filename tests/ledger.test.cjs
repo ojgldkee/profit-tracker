@@ -378,3 +378,9 @@ test("with every cost known the estimate is exactly the profit",()=>{
   const o=order({net_revenue:20}); const led=L.buildLedger({tz:TZ,costTable:{"Pickup Tool":{1:8}},orders:[o],items:[item(o.id,"Pickup Tool",1)]});
   const t=L.totals(led,led.rows[0].day,led.rows[0].day); assert.equal(t.costGuess,0); near(t.profitEstimate,t.profit);
 });
+
+test("a payment for a test order is not reported as missing from Shopify",()=>{
+  const t=order({net_revenue:1,created_at:"2026-12-20T20:00:00Z"});
+  const led=L.buildLedger({tz:TZ,costTable:{},orders:[t],items:[item(t.id,"MID Test",1)],reignTx:[tx({type:"direct_sale",amount_cents:100,created_at:"2026-12-20T20:01:00Z"}),tx({type:"direct_sale",amount_cents:500,created_at:"2026-12-20T20:01:00Z"})]});
+  assert.equal(led.skippedTest,1); assert.deepEqual(led.unmatchedPayments.map(p=>p.amount_cents),[500]);
+});

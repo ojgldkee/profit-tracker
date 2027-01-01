@@ -40,7 +40,7 @@
   }
   function renderPayments(){
     if(!$("payment-metrics")||!state.store?.id)return;
-    const all=state.reignTx||[], start=isoStart(state.range), end=storeToday();
+    const all=state.reignTx||[], start=isoStart(state.range), end=rangeEnd();
     const rows=all.filter(t=>{const d=dateKey(t);return d>=start&&d<=end});
     const groups=group(rows), preferred=String(state.store.currency||"USD").toUpperCase();
     const gs=groups.filter(g=>g.currency===preferred), total=k=>gs.reduce((s,g)=>s+g[k],0), estimates=gs.map(estimate), reserves=estimates.filter(e=>e.reserve!=null);

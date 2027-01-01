@@ -175,7 +175,7 @@
   function drawTrust(v, live){
     const root=$("pt-trust"), u=PT.updated(), rows=trustRows(v, live);
     const stamp=(name,iso,extra)=>'<div class="pt-tile pt-static"><span>'+name+' last updated</span><b>'+esc(when(iso))+'</b><small>'+(extra||"")+'</small></div>';
-    root.innerHTML='<div class="pt-tiles pt-small">'+stamp("Shopify",u.shopifyOk,u.lastOrder?"Newest order in the app: "+esc(when(u.lastOrder)):"")+stamp("Facebook",u.adsUpdate,"")+stamp("Reign",u.reign,"")+'</div>'
+    root.innerHTML='<div class="pt-tiles pt-small">'+stamp("Shopify",u.shopifyOk,u.lastOrder?"Newest order in the app: "+esc(when(u.lastOrder)):"")+stamp("Facebook",u.adsUpdate,"")+stamp("Reign",u.reign,"")+(u.check?'<div class="pt-tile pt-static '+(u.check.match?"good":"bad")+'"><span>Orders, last '+Number(u.check.days)+' days</span><b>'+(u.check.match?"All here":"Some missing")+'</b><small>Shopify '+Number(u.check.shopify)+" · app "+Number(u.check.app)+(u.check.match?"":". It re-reads them by itself.")+'</small></div>':"")+'</div>'
       +'<article class="card"><div class="pt-ctable"><div class="pt-crow pt-chead"><span></span><span>Day</span><span>Sales after refunds</span><span>Orders (Shopify count)</span><span>Ad spend</span><span>What is off</span></div>'
       +rows.map(r=>{
         const gap=r.check.exact?'<small>'+(Math.abs(r.check.shopifyDiff||0)<=0.5?"Matches Shopify":"Shopify gap "+usd(r.check.shopifyDiff))+" · "+(Math.abs(r.check.facebookDiff||0)<=0.5?"matches Facebook":"Facebook gap "+usd(r.check.facebookDiff))+'</small>':"";
