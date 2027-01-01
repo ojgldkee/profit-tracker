@@ -1343,7 +1343,7 @@ function renderAds(){
   const callCell=r=>{
     const a=r.call;
     if(!a)return '<small class="ax-soft">Loading…</small>';
-    const cash=a.costMissing?'<button type="button" class="ax-cost" data-go="products">Cost missing. Add it</button>':a.profit==null?"":'<b class="'+(a.profit>=0?"good":"bad")+'">'+money(a.profit,c)+'</b> with VIP'+(a.guess?" (part guess)":"");
+    const cash=a.profit==null?"":'<b class="'+(a.profit>=0?"good":"bad")+'">'+money(a.profit,c)+'</b> with VIP'+(a.guess?" (part guess)":"")+(a.costMissing?' <button type="button" class="ax-cost" data-go="products">Add cost</button>':"");
     return '<div class="ax-call" title="'+esc(a.reason)+'"><span><em class="pt-badge '+a.tone+'">'+esc(a.label)+'</em> '+esc(a.when+(a.day?" "+shortDay(a.day):""))+'</span>'+(cash?'<small>'+cash+'</small>':"")+'</div>';
   };
   const value=(r,k)=>{
@@ -1354,7 +1354,7 @@ function renderAds(){
     if(k==="status")return '<span class="ax-state '+(v==="ACTIVE"?"on":"")+'">'+esc(v[0]+v.slice(1).toLowerCase().replaceAll("_"," "))+'</span>';
     if(k==="roas")return '<strong>'+v.toFixed(2)+'×</strong>';
     if(k==="ctr")return pct(v);
-    if(k==="cpa"&&r.camp&&!r.camp.costMissing&&r.camp.breakevenCpa!=null)return money(v,c)+'<small class="ax-soft">breakeven '+money(r.camp.breakevenCpa,c)+'</small>';
+    if(k==="cpa"&&r.camp&&r.camp.breakevenCpa!=null)return money(v,c)+'<small class="ax-soft">breakeven '+money(r.camp.breakevenCpa,c)+(r.camp.costMissing?" (guess)":"")+'</small>';
     return ["impressions","clicks","purchases"].includes(k)?v.toLocaleString():money(v,c);
   };
   const heading=k=>'<th scope="col" aria-sort="'+(state.adSort===k?(desk.asc?"ascending":"descending"):"none")+'"><button data-sort="'+k+'">'+columns[k]+(state.adSort===k?(desk.asc?" ↑":" ↓"):"")+'</button></th>';

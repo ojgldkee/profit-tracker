@@ -166,7 +166,7 @@
     const byId=new Map(PT.ledger.rows.map(r=>[r.id,r]));
     state.orders=(state.orders||[]).filter(o=>byId.has(o.id)).map(o=>{
       const r=byId.get(o.id);
-      const cogs=r.costMissing.length?Number(o.cogs||0):r.cost;
+      const cogs=r.cost+r.costGuess;
       const pre=Number(o.net_revenue||0)-cogs-r.fee;
       return Object.assign({},o,{cogs, payment_fees:r.fee, payment_fee_estimated:r.feeGuess, pre_ad_contribution:pre,
         blended_contribution_profit:pre-Number(o.blended_ad_cost||0), _costMissing:r.costMissing.length>0});
@@ -227,7 +227,7 @@
   };
   function alerts(view){
     const out=[], t=view.t, u=PT.updated(), hours=iso=>iso?(Date.now()-new Date(iso).getTime())/3600000:null;
-    if(t.costMissing) out.push({tone:"bad", key:"cost", title:"Cost missing", text:t.costMissingOrders+" order"+(t.costMissingOrders===1?"":"s")+" in these dates have no product cost: "+t.costMissingTitles.join(", ")+". Profit is hidden until the cost is saved.", go:"products"});
+    if(t.costMissing) out.push({tone:"warn", key:"cost", title:"Profit is estimated", text:t.costMissingOrders+" order"+(t.costMissingOrders===1?"":"s")+" in these dates have no product cost: "+t.costMissingTitles.join(", ")+". The app is guessing "+usd(t.costGuess)+" for them until you add the real cost.", go:"products"});
     if(!PT.partial && (state.integrations||[]).length){
       const sh=hours(u.shopifyOk);
       if(u.haveShopify && (sh==null||sh>1.5)) out.push({tone:"bad", key:"shopify", title:"Shopify stopped updating", text:"The last update that finished was "+when(u.shopifyOk)+". New orders may still arrive, but costs, refunds and order details can be missing or late.", go:"trust"});
@@ -251,17 +251,18 @@
   PT.shortName=shortName;
 
   /* ---------- one tap to explain a number ---------- */
+  const guessNote=()=>"The guess uses that product's cost for a different number of units. If it has no cost at all, it uses your usual cost, about "+pc(PT.ledger.costShare||0)+" of the sale.";
   const EXPLAIN={
-    profit:v=>({title:"Profit", value:v.t.profit==null?"Cost missing":usd(v.t.profit),
+    profit:v=>({title:v.t.costMissing?"Profit (estimated)":"Profit", value:usd(v.t.profitEstimate),
       how:"What is left after everything is paid for.",
-      lines:[["Sales",usd(v.t.sales)],["Refunds",usd(-v.t.refunds)],["Product cost",usd(-v.t.cost)+(v.t.costMissing?" (some missing)":"")],["Fees"+(v.t.feesAreGuess?" (guess)":""),usd(-v.t.fees)],["Ad spend",usd(-v.t.adSpend)],["Bills",usd(-v.t.bills)],[v.t.costMissing?"Most it could be":"Profit",usd(v.t.profitBeforeMissing)]],
-      note:v.t.costMissing?"Profit is hidden because "+v.t.costMissingOrders+" order(s) have no saved product cost. The last line is the most it could be before those costs.":"VIP money is inside Sales. It is counted once."}),
+      lines:[["Sales",usd(v.t.sales)],["Refunds",usd(-v.t.refunds)],["Product cost",usd(-v.t.cost)],...(v.t.costMissing?[["Missing costs (guess)",usd(-v.t.costGuess)]]:[]),["Fees"+(v.t.feesAreGuess?" (guess)":""),usd(-v.t.fees)],["Ad spend",usd(-v.t.adSpend)],["Bills",usd(-v.t.bills)],[v.t.costMissing?"Estimated profit":"Profit",usd(v.t.profitEstimate)]],
+      note:v.t.costMissing?guessNote(v)+" Add the real cost and this becomes exact.":"VIP money is inside Sales. It is counted once."}),
     spend:v=>({title:"Ad spend", value:usd(v.t.adSpend), how:"What Facebook says you spent in these dates, on the ad account connected to this store. Days use your store's time zone, same as Facebook.", lines:[["Purchases Facebook counted",String(v.t.adPurchases)],["Sales Facebook counted",usd(v.t.adSales)]], note:"Last updated "+when(PT.updated().adsUpdate)+"."}),
     sales:v=>({title:"Sales", value:usd(v.t.sales), how:"Money charged on orders placed in these dates, before refunds. Shipping is included. Test and voided orders are left out.", lines:[["Product orders",usd(v.t.productSales)],["VIP charges",usd(v.t.vipSales)],["Refunds sent back in these dates",usd(-v.t.refunds)],["Sales after refunds (Shopify's Total sales)",usd(v.t.netSales)]], note:"A refund counts on the day the money went back, like Shopify does."}),
     orders:v=>({title:"Orders", value:String(v.t.orders), how:"Product orders placed in these dates. VIP charges are not counted as orders here.", lines:[["Product orders",String(v.t.orders)],["VIP charges",String(v.t.vipCharges)],["Shopify's order count",String(v.t.shopifyOrders)]], note:"Shopify counts every VIP charge as an order too, so its number is higher. An upsell after checkout is its own order."}),
     roas:v=>({title:"ROAS", value:x2(v.t.roas), how:"Product sales after refunds, divided by ad spend. No VIP money in this one.", lines:[["Product sales after refunds",usd(v.t.frontSales)],["Ad spend",usd(v.t.adSpend)],["Facebook's own ROAS",x2(v.t.adSpend>0?v.t.adSales/v.t.adSpend:null)]], note:"This uses real Shopify money, so it can differ from the ROAS inside Facebook."}),
     roasvip:v=>({title:"ROAS with VIP", value:x2(v.t.roasWithVip), how:"All sales after refunds, VIP charges included, divided by ad spend. Only VIP money that was really paid.", lines:[["Product sales after refunds",usd(v.t.frontSales)],["VIP money really paid",usd(v.t.vipPaid)],["Ad spend",usd(v.t.adSpend)]], note:"Expected VIP is not in this number. It is shown apart and marked a guess."}),
-    cost:v=>({title:"Product cost", value:usd(v.t.cost), how:"The supplier cost on the order when there is one. If not, your saved cost for that many units. A cost is never guessed.", lines:[["Orders with no cost",String(v.t.costMissingOrders)]], note:v.t.costMissing?"Missing: "+v.t.costMissingTitles.join(", ")+".":"Every order in these dates has a cost."}),
+    cost:v=>({title:"Product cost", value:usd(v.t.cost+v.t.costGuess), how:"The supplier cost on the order when there is one. If not, your saved cost for that many units. Only an order with neither gets a guess.", lines:[["Real or saved costs",usd(v.t.cost)],["Guessed",usd(v.t.costGuess)],["Orders with no cost",String(v.t.costMissingOrders)]], note:v.t.costMissing?guessNote(v)+" Missing: "+v.t.costMissingTitles.join(", ")+".":"Every order in these dates has a cost."}),
     fees:v=>({title:"Fees", value:usd(v.t.fees), how:v.t.feesAreGuess?"A guess: about 8.7% of each charge plus $0.30. Real card fees are not in the app yet.":"Real fees from the processor.", lines:[["Guessed part",usd(v.t.feesGuess)],["Real part",usd(v.t.fees-v.t.feesGuess)]], note:"A refunded sale still paid its fee. A voided one did not."}),
     refunds:v=>({title:"Refunds", value:usd(v.t.refunds), how:"Money sent back in these dates, counted once, on the day it went back.", lines:[["VIP refunds and voids",usd(v.t.vipRefunds)],["Product refunds",usd(v.t.refunds-v.t.vipRefunds)],["Refunds with no known day",String(v.t.refundDateUnknown)]], note:"Chargeback alert fees are in Bills."}),
     vip:v=>({title:"VIP money", value:usd(v.t.vipPaid), how:"VIP charges that really went through in these dates, less any voided or refunded. It is already inside Sales.", lines:[["Charges",String(v.t.vipCharges)],["Failed tries (from Reign)",String(v.vip.failedAttempts)],["Expected from trials still running (a guess)",v.vipAll.expected.known?usd(v.vipAll.expected.amount):"not known yet"]], note:"VIP is $39.99 every 28 days after a 10-day trial. Older members may pay $29.99. Whatever was really charged is what counts."}),
@@ -299,14 +300,14 @@
     const t=v.t, p=v.prev;
     const head='<div class="pt-head"><h2>'+esc(rangeName())+'</h2><small>'+esc(v.start===v.end?niceDay(v.end):niceDay(v.start)+" to "+niceDay(v.end))+" · "+esc(zoneLabel())+(PT.partial?' · <span class="pt-soft">loading the rest…</span>':"")+'</small></div>';
     const profitTile=t.costMissing
-      ?tile("profit","Profit","Cost missing","Most it could be: "+usd(t.profitBeforeMissing)+". "+t.costMissingOrders+" order"+(t.costMissingOrders===1?"":"s")+" with no cost.","warn",true)
+      ?tile("profit","Profit (estimated)",usd(t.profitEstimate),"Guessing "+usd(t.costGuess)+" of product cost on "+t.costMissingOrders+" order"+(t.costMissingOrders===1?"":"s"),t.profitEstimate>=0?"good":"bad",true)
       :tile("profit","Profit",usd(t.profit),(t.feesAreGuess?"Fees are a guess. ":"")+(p&&p.profit!=null?change(t.profit,p.profit):""),t.profit>=0?"good":"bad",true);
     const pair=[tile("spend","Ad spend",usd(t.adSpend),t.cpa!=null?usd(t.cpa)+" per order":"",""),
       tile("sales","Sales",usd(t.sales),t.refunds>0?usd(t.refunds)+" refunded":"No refunds","")].join("");
     const trio=[tile("orders","Orders",String(t.orders),"+ "+t.vipCharges+" VIP charge"+(t.vipCharges===1?"":"s"),""),
       tile("roas","ROAS",x2(t.roas),"Product sales ÷ ads",""),
       tile("roasvip","ROAS with VIP",x2(t.roasWithVip),"Real VIP only","")].join("");
-    const more=[tile("cost","Product cost",usd(t.cost),t.costMissing?"Some missing":"",t.costMissing?"warn":""),
+    const more=[tile("cost","Product cost",usd(t.cost+t.costGuess),t.costMissing?usd(t.costGuess)+" is a guess":"",t.costMissing?"warn":""),
       tile("fees","Fees"+(t.feesAreGuess?" (guess)":""),usd(t.fees),t.feesAreGuess?"About 8.7% + $0.30":"Real fees",""),
       tile("refunds","Refunds",usd(t.refunds),"",""),
       tile("vip","VIP money",usd(t.vipPaid),v.vipAll.expected.known?"Expected later: "+usd0(v.vipAll.expected.amount)+" (a guess)":"Already inside Sales",""),
@@ -345,10 +346,11 @@
     const cell=(l,val,cls)=>'<span data-l="'+l+'"'+(cls?' class="'+cls+'"':"")+'>'+val+'</span>';
     root.innerHTML='<div class="pt-camps"><div class="pt-camp pt-camphead"><span>Campaign</span><span>Spend</span><span>Sales</span><span>CPA</span><span>Breakeven CPA</span><span>ROAS</span><span>ROAS with VIP</span><span>Profit</span></div>'+show.map(c=>{
       const open=PT.openCampaign===c.key;
-      const profit=c.costMissing?'<em class="pt-miss">cost missing</em>':(c.profit==null?"—":'<b class="'+(c.profit>=0?"good":"bad")+'">'+usd(c.profit)+'</b>');
+      const est=c.costMissing?'<small>estimated</small>':"";
+      const profit=c.profit==null?"—":'<b class="'+(c.profit>=0?"good":"bad")+'">'+usd(c.profit)+'</b>'+est;
       return '<div class="pt-campwrap '+(open?"open":"")+'"><button type="button" class="pt-camp" data-campaign="'+esc(c.key)+'" aria-expanded="'+open+'">'
         +'<span class="pt-campname"><b>'+esc(shortName(c.name))+'</b>'+badge(c)+'<small>'+esc(c.reason)+'</small><small class="pt-soft">Day '+c.ageDays+(c.on?"":" · not spending now")+(c.product?" · "+esc(c.product):" · no product matched")+'</small></span>'
-        +cell("Spend",usd(c.spend))+cell("Sales",usd(c.sales))+cell("CPA",usd(c.cpa))+cell("Breakeven CPA",c.costMissing?'<em class="pt-miss">cost missing</em>':usd(c.breakevenCpa))+cell("ROAS",x2(c.roas))+cell("ROAS with VIP",x2(c.roasWithVip))+cell("Profit",profit)
+        +cell("Spend",usd(c.spend))+cell("Sales",usd(c.sales))+cell("CPA",usd(c.cpa))+cell("Breakeven CPA",usd(c.breakevenCpa)+est)+cell("ROAS",x2(c.roas))+cell("ROAS with VIP",x2(c.roasWithVip))+cell("Profit",profit)
         +'</button>'+(open?'<div class="pt-campbody"><p class="pt-note">Whole life of this campaign: '+usd(c.life.spend)+' spent, '+c.life.purchases+' sale'+(c.life.purchases===1?"":"s")+(c.life.profit!=null?', '+usd(c.life.profit)+' before VIP, '+usd(c.life.vipPaid)+' VIP paid'+(c.life.expectedVip>0?', '+usd(c.life.expectedVip)+' VIP expected (a guess)':""):"")+'. The label uses these whole-life numbers.</p>'+adRows(c,v)+'</div>':"")+'</div>';
     }).join("")+'</div><p class="pt-note">Sales, CPA and ROAS are what Facebook reports. Breakeven CPA and Profit use real Shopify orders of that product, your saved costs and fees. The app only suggests Keep, Watch or Turn off. It never changes an ad.'+(off.length?" "+off.length+" older campaign"+(off.length===1?"":"s")+" with no spend in these dates are on All ads, under All campaigns.":"")+'</p>';
   }
@@ -368,15 +370,10 @@
     if(!bar){bar=document.createElement("button");bar.id="pt-cost-banner";bar.type="button";bar.dataset.go="products";document.querySelector("main.main .sticky-head")?.after(bar)}
     bar.hidden=!v.t.costMissing;
     if(v.t.costMissing){
-      bar.textContent="Cost missing on "+v.t.costMissingOrders+" order"+(v.t.costMissingOrders===1?"":"s")+" ("+v.t.costMissingTitles.join(", ")+"). Profit on this page is too high until the cost is saved. Tap to add it.";
-      if($("hero-profit")){$("hero-profit").textContent="Cost missing"; $("hero-margin").textContent="Most it could be: "+usd(v.t.profitBeforeMissing)}
-      for(const el of document.querySelectorAll(".simple-profit>b, .profit-tile.main>b")){
-        el.textContent="Cost missing"; el.className="warn";
-        if(!el.nextElementSibling?.classList.contains("pt-most")) el.insertAdjacentHTML("afterend",'<small class="pt-most">Most it could be: '+esc(usd(v.t.profitBeforeMissing))+'</small>');
-      }
+      bar.textContent="Cost missing on "+v.t.costMissingOrders+" order"+(v.t.costMissingOrders===1?"":"s")+" ("+v.t.costMissingTitles.join(", ")+"). Profit here is estimated, using a guess of "+usd(v.t.costGuess)+". Tap to add the real cost.";
     }
     if($("hero-profit-order") && !v.t.costMissing) $("hero-profit-order").textContent="After product cost, fees"+(v.t.feesAreGuess?" (a guess)":"")+", ads and bills";
-    const label=document.querySelector("#page-overview .hero .label"); if(label) label.textContent="PROFIT";
+    const label=document.querySelector("#page-overview .hero .label"); if(label) label.textContent=v.t.costMissing?"PROFIT (ESTIMATED)":"PROFIT";
   }
   PT.paintAll=function(){
     try{paintToday(); paintCampaigns(); guardOlderPages(); if(window.PTPages) PTPages.paint()}catch(e){console.error("Paint failed",e)}
@@ -390,6 +387,8 @@
     await mine;
     PT.applyLegacy();
   };
+  /* Missing costs are now guessed inside the totals, so the older "before supplier" wording no longer applies. */
+  missingSupplierTitles=()=>[];
   const legacyRender=render;
   render=function(){legacyRender(); PT.paintAll()};
 

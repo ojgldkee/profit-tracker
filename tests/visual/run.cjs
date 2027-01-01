@@ -170,7 +170,7 @@ function filterRows(rows, url){
       await page.waitForTimeout(600);
       const after=await page.evaluate(()=>state.range);
       if(after!==7) problems.push(size+": the date range was not remembered after a reload (now "+after+")");
-      const snap=await page.evaluate(()=>{const v=PT.compute();return {range:state.range,profit:v.t.profit,most:v.t.profitBeforeMissing,sales:v.t.sales,orders:v.t.orders,spend:v.t.adSpend,legacyNet:summary().net,legacyProfit:summary().profit,netSales:v.t.netSales}});
+      const snap=await page.evaluate(()=>{const v=PT.compute();return {range:state.range,profit:v.t.profit,most:v.t.profitEstimate,sales:v.t.sales,orders:v.t.orders,spend:v.t.adSpend,legacyNet:summary().net,legacyProfit:summary().profit,netSales:v.t.netSales}});
       console.log(size+": week numbers "+JSON.stringify(snap));
       if(Math.abs(snap.legacyNet-snap.netSales)>0.02) problems.push(size+": older pages disagree with Today on sales ("+snap.legacyNet+" vs "+snap.netSales+")");
       if(Math.abs(snap.legacyProfit-snap.most)>0.02) problems.push(size+": older pages disagree with Today on profit ("+snap.legacyProfit+" vs "+snap.most+")");

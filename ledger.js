@@ -7,7 +7,7 @@
    - Test orders and voided orders never count.
    - VIP money is only what was really paid. Expected VIP is kept apart and always marked a guess.
    - A fee is the real fee when we have it. If not, it is a guess: about 8.7% + $0.30.
-   - A product cost is never guessed. No saved cost means "cost missing" and no profit number. */
+   - A missing product cost is never mixed into real cost. It is guessed apart (costGuess) for the estimated profit, and labeled. */
 (function(root, factory){
   const api=factory();
   if(typeof module==="object" && module.exports) module.exports=api;
@@ -68,7 +68,7 @@
     return "product";
   }
 
-  /* ---------- product cost: saved tiers only, never a guess ---------- */
+  /* ---------- product cost: saved tiers only; guesses are kept apart below ---------- */
   function packMultiplier(item){
     const text=String(item&&item.variant_title||"");
     const m=text.match(/(?:^|[^\d])(\d{1,2})\s*-?\s*(?:pack|pk|pcs|pieces|clippers?|units?|count|ct)\b/i)
@@ -108,6 +108,31 @@
     }
     if(!groups.size && n(order&&order.cogs)>0.004) cost=n(order.cogs);
     return {cost:round2(cost), missing, parts};
+  }
+
+  /* A likely cost when none is saved, used only for the estimated profit and always labeled a guess.
+     1. The product has a cost for another number of units: scale it per unit from the closest smaller one.
+     2. No cost at all: use what products usually cost you as a share of the sale (costShare). */
+  function guessUnits(costTable, title, units){
+    const tiers=Object.entries(costTable&&costTable[title]||{}).map(([u,c])=>[Number(u),n(c)]).filter(([u,c])=>u>0&&c>0).sort((a,b)=>a[0]-b[0]);
+    if(!tiers.length || units<1) return null;
+    const near=tiers.filter(([u])=>u<=units).pop()||tiers[0];
+    return round2(near[1]/near[0]*units);
+  }
+  function costShare(rows){
+    let cost=0, sales=0;
+    for(const r of rows||[]) if(r.kind==="product" && !r.costMissing.length && r.cost>0 && r.charged>0 && r.refund<r.charged-0.009){cost+=r.cost; sales+=r.charged}
+    return sales>0?cost/sales:null;
+  }
+  function guessRow(row, costTable, share){
+    let guess=0, unknown=0;
+    for(const p of row.costParts){
+      if(p.source!=="missing") continue;
+      const g=guessUnits(costTable, p.title, p.units);
+      if(g==null) unknown++; else guess+=g;
+    }
+    if(unknown && share!=null) guess+=Math.max(0, row.charged*share-row.cost-guess);
+    return round2(guess);
   }
 
   /* ---------- fees ---------- */
@@ -165,7 +190,7 @@
   /* ---------- the ledger ---------- */
   function blankDay(day){
     return {day, orders:0, vipCharges:0, vipVoided:0, shopifyOrders:0, sales:0, productSales:0, vipSales:0, refunds:0, vipRefunds:0,
-      shipping:0, cost:0, fees:0, feesGuess:0, adSpend:0, adSales:0, adPurchases:0, bills:0, chargebackFees:0,
+      shipping:0, cost:0, costGuess:0, fees:0, feesGuess:0, adSpend:0, adSales:0, adPurchases:0, bills:0, chargebackFees:0,
       costMissingOrders:0, costMissingTitles:[], refundDateUnknown:0, itemless:0};
   }
   /* input: {orders, items, reignTx, ads, expenses, costTable, tz}
@@ -227,6 +252,11 @@
         if(!row.refundDateKnown) rd.refundDateUnknown++;
       }
     }
+    const share=costShare(rows);
+    for(const row of rows){
+      row.costGuess=row.costMissing.length?guessRow(row, input.costTable||{}, share):0;
+      if(row.costGuess) get(row.day).costGuess+=row.costGuess;
+    }
     for(const a of input.ads||[]){
       const day=String(a.day||"").slice(0,10); if(!day) continue;
       const d=get(day);
@@ -238,7 +268,7 @@
       d.bills+=n(e.amount);
       if(String(e.category||"")==="dispute_alert") d.chargebackFees+=n(e.amount);
     }
-    return {tz, days, rows, skippedTest, skippedVoided, duplicates, unmatchedPayments:pay.unmatchedPayments};
+    return {tz, days, rows, costShare:share, skippedTest, skippedVoided, duplicates, unmatchedPayments:pay.unmatchedPayments};
   }
 
   function totals(ledger, start, end){
@@ -258,6 +288,7 @@
     t.costMissing=t.costMissingOrders>0;
     t.profitBeforeMissing=round2(t.netSales-t.cost-t.fees-t.adSpend-t.bills);
     t.profit=t.costMissing?null:t.profitBeforeMissing;
+    t.profitEstimate=round2(t.profitBeforeMissing-t.costGuess); /* same as profit when no cost is missing */
     t.roas=t.adSpend>0?t.frontSales/t.adSpend:null;
     t.roasWithVip=t.adSpend>0?t.netSales/t.adSpend:null;
     t.cpa=t.orders>0&&t.adSpend>0?t.adSpend/t.orders:null;
@@ -272,10 +303,10 @@
       if(day<start || day>end) continue;
       const d=ledger.days.get(day);
       const net=round2(d.sales-d.refunds);
-      const preAd=round2(net-d.cost-d.fees);
+      const cogs=round2(d.cost+d.costGuess), preAd=round2(net-cogs-d.fees);
       out.push({store_id:storeId||null, day, orders:d.orders, shopify_orders:d.shopifyOrders, vip_charges:d.vipCharges,
         gross_sales:round2(d.sales-d.shipping), discounts:0, refunds:round2(d.refunds), shipping_revenue:round2(d.shipping), taxes:0,
-        net_revenue:net, cogs:round2(d.cost), fulfillment_cost:0, payment_fees:round2(d.fees), variable_costs:0,
+        net_revenue:net, cogs, cost_guess:round2(d.costGuess), fulfillment_cost:0, payment_fees:round2(d.fees), variable_costs:0,
         ad_spend:round2(d.adSpend), platform_purchase_value:round2(d.adSales), expenses:round2(d.bills),
         pre_ad_contribution:preAd, contribution_profit:round2(preAd-d.adSpend-d.bills),
         cost_missing_orders:d.costMissingOrders, fees_guess:round2(d.feesGuess)});
@@ -385,7 +416,7 @@
     if(purchases<=0 && spend>=RULES.stopLossSpend) return {label:"Turn off", tone:"bad", reason:"$"+Math.round(spend)+" spent with no sale."};
     if(purchases<=0) return {label:"Watch", tone:"warn", reason:"No sale yet. Turn off at $"+RULES.stopLossSpend+" spent."};
     if(c.costMissing || c.profitWithVip==null) return {label:"Watch", tone:"warn", reason:"Cost missing, so profit can't be judged."};
-    const withVip=n(c.profitWithVip), guess=c.usesGuess?" (uses expected VIP, a guess)":"";
+    const withVip=n(c.profitWithVip), guess=c.usesGuess&&c.costGuess?" (expected VIP and product cost are guesses)":c.usesGuess?" (uses expected VIP, a guess)":c.costGuess?" (product cost is a guess)":"";
     const dayWord=age===1?"day":"days";
     if(age<RULES.decisionDays){
       if(withVip>=0) return {label:"Keep", tone:"good", reason:"Making money"+(n(c.profit)<0?" once VIP counts":"")+", "+age+" "+dayWord+" in"+guess+"."};
@@ -403,7 +434,7 @@
   function adVerdict(c, status, today){
     const live=status==="ACTIVE" || ((!status||status==="UNKNOWN") && !!(c&&c.on));
     if(!c) return {label:live?"New":"Never ran", tone:"none", rank:4, when:live?"No spend yet":"", profit:null, guess:false, costMissing:false, reason:""};
-    const missing=!!c.costMissing, profit=missing?null:c.life.profitWithVip, guess=profit!=null&&c.life.expectedVip>0.004;
+    const missing=!!c.costMissing, profit=c.life.profitWithVip, guess=profit!=null&&(missing||c.life.expectedVip>0.004);
     const base={profit, guess, costMissing:missing, reason:c.reason};
     if(!live){
       const lost=profit!=null?profit<0:c.life.purchases<=0;
@@ -424,13 +455,13 @@
       if(r.kind!=="product" || r.day<start || r.day>end) continue;
       const title=r.titles[0]||"(no product)";
       const g=map.get(title)||{product:title, orders:0, sales:0, refunds:0, cost:0, fees:0, margin:0, costMissing:false};
-      g.orders++; g.sales+=r.charged; g.refunds+=r.refund; g.cost+=r.cost; g.fees+=r.fee;
+      g.orders++; g.sales+=r.charged; g.refunds+=r.refund; g.cost+=r.cost+n(r.costGuess); g.fees+=r.fee;
       if(r.costMissing.length) g.costMissing=true;
       map.set(title,g);
     }
     for(const g of map.values()){
       g.margin=round2(g.sales-g.refunds-g.cost-g.fees);
-      g.perOrder=g.orders>0&&!g.costMissing?round2(g.margin/g.orders):null;
+      g.perOrder=g.orders>0?round2(g.margin/g.orders):null;
       for(const k of ["sales","refunds","cost","fees"]) g[k]=round2(g[k]);
     }
     return map;
@@ -486,7 +517,7 @@
         const lifeShare=share(siblings, x=>x.purchases, c);
         if(lifeM){
           costMissing=lifeM.costMissing; breakevenCpa=lifeM.perOrder;
-          if(!costMissing) lifeProfit=round2(lifeM.margin*lifeShare-c.spend);
+          lifeProfit=round2(lifeM.margin*lifeShare-c.spend);
         }else if(c.purchases<=0) lifeProfit=round2(-c.spend);
         const v=vipRows.get(c.product);
         if(v){
@@ -497,8 +528,8 @@
         const rangeSiblings=siblings.map(x=>x.range?Object.assign({},x.range,{spend:x.range.spend}):{spend:0,purchases:0});
         const rangeShare=share(rangeSiblings, x=>n(x.purchases), r);
         const rangeM=productMargins(input.ledger, input.start, input.end).get(c.product);
-        if(rangeM && !rangeM.costMissing) row.profit=round2(rangeM.margin*rangeShare-r.spend);
-        else if(!rangeM) row.profit=round2(-r.spend);
+        if(rangeM) row.profit=round2(rangeM.margin*rangeShare-r.spend);
+        else row.profit=round2(-r.spend);
         const vipRange=vipPaidByProduct(input.subs, input.reignTx, tz, input.start, input.end, input.knownTitles).get(c.product)||0;
         row.vipPaid=round2(vipRange*rangeShare);
         row.roasWithVip=r.spend>0?(r.sales+row.vipPaid)/r.spend:null;
@@ -508,7 +539,7 @@
       row.life.profit=lifeProfit; row.life.vipPaid=lifeVip; row.life.expectedVip=lifeExpected;
       row.life.profitWithVip=lifeProfit==null?null:round2(lifeProfit+lifeVip+lifeExpected);
       const verdict=campaignLabel({spend:c.spend, purchases:c.purchases, ageDays:c.ageDays, profit:lifeProfit,
-        profitWithVip:c.product?row.life.profitWithVip:null, cpa:c.cpa, breakevenCpa, costMissing:costMissing||(!c.product&&c.purchases>0), usesGuess});
+        profitWithVip:c.product?row.life.profitWithVip:null, cpa:c.cpa, breakevenCpa, costMissing:!c.product&&c.purchases>0, costGuess:costMissing, usesGuess});
       if(!c.product && c.purchases>0) verdict.reason="No product matched to this campaign name, so profit can't be judged.";
       Object.assign(row, verdict);
       out.push(row);
@@ -635,6 +666,6 @@
     isVipTitle, isZeroCostTitle, isTestTitle, isTestOrder, isVoided, orderKind,
     packMultiplier, unitsOf, tierCost, orderCost, feeFor, BIG_BILL, splitBills, billsCsv,
     txPaid, txIsSub, txBack, matchPayments, matchRefunds,
-    buildLedger, totals, legacyDailyRows, vipMoney, subProduct, vipByProduct, expectedVip,
+    buildLedger, totals, legacyDailyRows, guessUnits, costShare, vipMoney, subProduct, vipByProduct, expectedVip,
     linkClicks, groupAds, campaignLabel, adVerdict, productMargins, vipPaidByProduct, campaignTable, orderEconomics, whatIf, goalPace, trustCheck, compareCosts};
 });
