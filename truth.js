@@ -145,10 +145,12 @@
   function ignoredCost(title){
     return /shipping protection|mystery gift|free gift|\btip\b/i.test(String(title||""));
   }
+  const PRICE_LIST="PRICE LIST";
   function supplierSpend(title){
     const rows=(state.supplierPurchases||[]).filter(r=>r.product_title===title);
     const paid=rows.filter(r=>r.status==="paid");
-    const estimate=rows.filter(r=>r.status==="estimate");
+    /* PRICE LIST rows are prices you typed, not something left to buy. */
+    const estimate=rows.filter(r=>r.status==="estimate"&&r.order_name!==PRICE_LIST);
     const sum=list=>list.reduce((s,r)=>s+n(r.amount),0);
     return {
       paid:sum(paid),
@@ -465,32 +467,45 @@
     else cur[qty]=cost;
     state.qtyCosts[title]=cur;
   }
+  /* A typed cost is saved as a price in the supplier list. The database builds the cost table from that list,
+     so the price reaches every device and a later supplier import cannot wipe it. Returns what the app now uses. */
   async function persistQty(title, qty, cost){
-    if(!state.store?.id) return false;
-    const existing=(state.costRules||[]).find(r=>r.kind==="qty_cost" && r.label===title && Number(r.priority)===qty);
-    if(cost==null){
-      if(!existing) return true;
-      const write=await sb.from("cost_rules").update({active:false}).eq("id", existing.id);
-      if(write.error){ console.warn(write.error); return false; }
-      existing.active=false;
-      return true;
-    }
-    let write;
-    if(existing){
-      write=await sb.from("cost_rules").update({value:cost, active:true}).eq("id", existing.id);
-      if(!write.error){ existing.value=cost; existing.active=true; }
-    }else{
-      write=await sb.from("cost_rules").insert({store_id:state.store.id, kind:"qty_cost", label:title, value:cost, priority:qty, active:true}).select("id,kind,label,value,priority,active");
-      if(!write.error && write.data && write.data[0]) state.costRules.push(write.data[0]);
-    }
-    if(write.error){ console.warn(write.error); return false; }
-    if(qty===1){
-      const upd=await sb.from("products").update({supplier_cost:cost, updated_at:new Date().toISOString()}).eq("store_id", state.store.id).eq("title", title);
-      if(!upd.error){
-        for(const row of state.catalog||[]) if(row.title===title) row.supplier_cost=cost;
+    const id=state.store?.id;
+    if(!id) throw new Error("Sign in first");
+    const mine=q=>q.eq("store_id",id).eq("product_title",title).eq("units",qty).eq("status","estimate");
+    const must=res=>{if(res.error) throw new Error(res.error.message); return res.data||[]};
+    if(cost==null) must(await mine(sb.from("supplier_purchases").delete()).eq("order_name",PRICE_LIST).select("id"));
+    else{
+      const changed=must(await mine(sb.from("supplier_purchases").update({amount:cost})).select("id,order_name"));
+      if(!changed.some(r=>r.order_name===PRICE_LIST)){
+        const added=must(await sb.from("supplier_purchases").insert({store_id:id, order_name:PRICE_LIST, product_title:title, units:qty, amount:cost, status:"estimate", source:"Typed in the app", reference:"price-list:"+title+":x"+qty}).select("id"));
+        if(!added.length) throw new Error("The cost was not saved");
       }
+      if(qty===1) must(await sb.from("products").update({supplier_cost:cost, updated_at:new Date().toISOString()}).eq("store_id",id).eq("title",title).select("id"));
     }
-    return true;
+    const rules=must(await sb.from("cost_rules").select("id,kind,label,value,priority,active").eq("store_id",id).eq("active",true).order("id"));
+    state.costRules=rules;
+    const rule=rules.find(x=>x.kind==="qty_cost"&&x.label===title&&Number(x.priority)===qty);
+    const now=rule?n(rule.value):null;
+    rememberQty(title, qty, now);
+    if(cost!=null&&now==null) throw new Error("The cost was not saved");
+    return now;
+  }
+  async function saveCosts(title, jobs, btn){
+    const old=btn?.textContent;
+    if(btn){btn.disabled=true; btn.textContent="Saving…"}
+    const receipts=[];
+    try{
+      for(const [qty,cost] of jobs){
+        const used=await persistQty(title, qty, cost);
+        if(used!=null && (cost==null || Math.abs(used-cost)>0.005)) receipts.push(qty+" unit"+(qty===1?"":"s")+" stays "+money(used,state.store?.currency||"USD"));
+      }
+      await loadData(); render();
+      toast(receipts.length?"Saved. "+receipts.join(", ")+", because you have real receipts for that.":"Saved on all your devices.");
+    }catch(err){
+      if(btn){btn.disabled=false; btn.textContent=old}
+      toast("Not saved: "+(err.message||"try again"),"bad");
+    }
   }
 
   renderProducts=function(c){
@@ -612,13 +627,10 @@
       if(cost==null || cost<0) return toast("Enter the cost for "+qty+" unit"+(qty===1?"":"s"),"bad");
       jobs.push([qty, cost]);
     }
-    let remote=true;
-    for(const job of jobs){
-      rememberQty(title, job[0], job[1]);
-      if(state.store?.id) remote=remote && await persistQty(title, job[0], job[1]);
-    }
-    toast(!state.store?.id?"Saved on this browser.":(remote?"Saved 1, 2 and 3 unit costs.":"Saved on this browser. The server rejected a cost."),"good");
-    renderProducts(state.store?.currency||"USD");
+    const had=qty=>{const x=(state.costRules||[]).find(r=>r.kind==="qty_cost"&&r.label===title&&Number(r.priority)===qty);return x?n(x.value):null};
+    const changes=jobs.filter(([qty,cost])=>cost==null?had(qty)!=null:had(qty)==null||Math.abs(had(qty)-cost)>0.005);
+    if(!changes.length) return toast("Nothing changed");
+    await saveCosts(title, changes, card.querySelector(".unit-save"));
   }
   async function savePack(card){
     const title=card.dataset.title||card.querySelector("h2").textContent;
@@ -626,16 +638,11 @@
     const cost=moneyInput(card.querySelector(".qty-cost").value);
     if(!qty || qty<1) return toast("Enter the pack quantity","bad");
     if(cost==null) return toast("Enter the pack cost","bad");
-    rememberQty(title, qty, cost);
-    const savedRemote=state.store?.id ? await persistQty(title, qty, cost) : false;
-    toast(savedRemote?"Pack cost saved.":"Pack cost saved on this browser.");
-    renderProducts(state.store?.currency||"USD");
+    await saveCosts(title, [[qty,cost]], card.querySelector(".qty-add"));
   }
   async function removePack(card,qty){
     const title=card.dataset.title||card.querySelector("h2").textContent;
-    rememberQty(title, Number(qty), null);
-    if(state.store?.id) await persistQty(title, Number(qty), null);
-    renderProducts(state.store?.currency||"USD");
+    await saveCosts(title, [[Number(qty),null]], card.querySelector('.qty-remove[data-qty="'+qty+'"]'));
   }
 
   function missingSpendNotes(){
@@ -912,14 +919,7 @@
     const title=card.dataset.title||card.querySelector("h2").textContent;
     if(!card.dataset.product) return toast("This product is not in the catalog yet","bad");
     if(cost==null) return toast("Type the supplier price","bad");
-    btn.disabled=true;
-    const {error}=await sb.from("products").update({supplier_cost:cost,updated_at:new Date().toISOString()}).eq("store_id",state.store.id).eq("title",title);
-    btn.disabled=false;
-    if(error) return toast(error.message,"bad");
-    for(const row of state.catalog||[]) if(row.title===title) row.supplier_cost=cost;
-    toast("Saved the price for one. Orders that already have a receipt keep that exact cost.");
-    await loadData();
-    render();
+    await saveCosts(title, [[1,cost]], btn);
   };
 
   const productSearch=$("product-search");
