@@ -544,8 +544,15 @@ Deno.serve(async (req) => {
   }
 
   if (action === "syncShopify") {
+    // Only orders that changed are read. Progress is saved after every page, so a cut-off run
+    // continues where it stopped instead of starting over.
+    const busy = await admin.from("sync_runs").select("id").eq("store_id",store.id).eq("provider","shopify").eq("status","running")
+      .gte("started_at",new Date(Date.now()-4*60000).toISOString()).limit(1);
+    if (busy.data?.length) return json({ok:true,message:"Shopify is already updating. It will finish in a minute.",rows:0});
+    const startedAt = Date.now();
     const started = await admin.from("sync_runs").insert({store_id:store.id,provider:"shopify"}).select("id").single();
     const runId = started.data?.id;
+    const details:any = {};
     try {
       const {data:cred} = await admin.from("integration_credentials").select("*").eq("store_id",store.id).eq("provider","shopify").eq("status","connected").order("updated_at",{ascending:false}).limit(1).maybeSingle();
       if (!cred) throw new Error("Shopify is not connected");
@@ -594,14 +601,23 @@ Deno.serve(async (req) => {
         last_error:null,metadata:{...(cred.metadata||{}),scope:handles.join(","),permissions_ok:true,missing_scopes:[],missing_optional_scopes:missingOptional}
       }).eq("id",cred.id);
 
-      const historyDays=handles.includes("read_all_orders")?365:60;
       const hasCustomers=handles.includes("read_customers");
-      const since = new Date(Date.now()-historyDays*86400000).toISOString();
+      const gql = async (text:string, variables:any) => {
+        for (let attempt=0;;attempt++) {
+          const res = await fetch(`https://${shop}/admin/api/${version}/graphql.json`,{
+            method:"POST",headers:{"content-type":"application/json","x-shopify-access-token":shopifyAccessToken},
+            body:JSON.stringify({query:text,variables})
+          });
+          const out:any = await res.json().catch(()=>({}));
+          const throttled = res.status===429 || res.status>=500 || (out.errors||[]).some?.((e:any)=>e?.extensions?.code==="THROTTLED");
+          if (throttled && attempt<4) { await new Promise(r=>setTimeout(r,1500*(attempt+1))); continue; }
+          if (!res.ok || out.errors) throw new Error("Shopify: "+(out.errors?.[0]?.message || "request failed ("+res.status+")"));
+          return out.data;
+        }
+      };
       const customerFields=hasCustomers?"customer{id createdAt numberOfOrders}":"";
-      const query = `query ProfitTrackerOrders($first:Int!,$query:String){
-        orders(first:$first,reverse:true,sortKey:CREATED_AT,query:$query){
-          nodes{
-            id name createdAt currencyCode displayFinancialStatus sourceName registeredSourceUrl test
+      const orderFields = `
+            id name createdAt updatedAt currencyCode displayFinancialStatus sourceName registeredSourceUrl test
             cartToken checkoutToken customAttributes{key value}
             ${customerFields}
             customerJourneySummary{
@@ -617,6 +633,7 @@ Deno.serve(async (req) => {
             }
             currentSubtotalPriceSet{shopMoney{amount currencyCode}}
             currentTotalDiscountsSet{shopMoney{amount currencyCode}}
+            netPaymentSet{shopMoney{amount currencyCode}}
             totalRefundedSet{shopMoney{amount currencyCode}}
             currentShippingPriceSet{shopMoney{amount currencyCode}}
             currentTotalTaxSet{shopMoney{amount currencyCode}}
@@ -629,22 +646,13 @@ Deno.serve(async (req) => {
               sellingPlan{name sellingPlanId}
               variant{id title product{id title} inventoryItem{id unitCost{amount currencyCode}}}
             }}
-          }
-        }
-      }`;
-      const rr = await fetch(`https://${shop}/admin/api/${version}/graphql.json`,{
-        method:"POST",
-        headers:{"content-type":"application/json","x-shopify-access-token":shopifyAccessToken},
-        body:JSON.stringify({query,variables:{first:250,query:"created_at:>="+since}})
-      });
-      const payload = await rr.json();
-      if (!rr.ok || payload.errors) throw new Error(payload.errors?.[0]?.message || "Shopify API request failed");
-      const orders = payload.data?.orders?.nodes || [];
+      `;
 
       const {data:rules} = await admin.from("cost_rules").select("*").eq("store_id",store.id).eq("active",true);
       const fulfillmentRule = (rules||[]).filter((r:any)=>r.kind==="fulfillment_per_order").sort((a:any,b:any)=>b.priority-a.priority)[0];
       const variableRule = (rules||[]).filter((r:any)=>r.kind==="variable_per_order" && r.metadata?.role!=="alert_fee" && r.metadata?.unit!=="alert" && !/disputely/i.test(String(r.label||""))).sort((a:any,b:any)=>b.priority-a.priority)[0];
-      let written = 0, attributed = 0, subscriptions = 0;
+      let written = 0, unchanged = 0, attributed = 0, subscriptions = 0;
+      const must = (result:any, what:string) => { if (result.error) throw new Error(what+": "+result.error.message); return result.data || []; };
 
       const parseUrl=(value:any)=>{
         try{
@@ -670,43 +678,58 @@ Deno.serve(async (req) => {
       };
       const customMap=(attrs:any[])=>Object.fromEntries((attrs||[]).map((x:any)=>[String(x.key||""),String(x.value||"")]));
 
-      for (const o of orders) {
-        const items = o.lineItems?.nodes || [];
-        let cogs = 0;
-        for (const li of items) {
-          const qty = num(li.currentQuantity || li.quantity);
-          const unitCost = num(li.variant?.inventoryItem?.unitCost?.amount);
-          cogs += qty * unitCost;
-          if (li.variant?.product?.id) {
-            const pp = await admin.from("products").upsert({
-              store_id:store.id,shopify_product_id:li.variant.product.id,title:li.variant.product.title,updated_at:new Date().toISOString()
-            },{onConflict:"store_id,shopify_product_id"}).select("id").single();
-            if (pp.data && li.variant?.id) {
-              await admin.from("variants").upsert({
-                store_id:store.id,product_id:pp.data.id,shopify_variant_id:li.variant.id,title:li.variant.title||"",
-                sku:li.sku||null,unit_cost:unitCost,updated_at:new Date().toISOString()
-              },{onConflict:"store_id,shopify_variant_id"});
-            }
-          }
+      // Save one page of orders with one write per table, not one per product line.
+      const saveOrders = async (page:any[], force=false) => {
+        if (!page.length) return;
+        const known = new Map(must(await admin.from("orders")
+          .select("id,shopify_order_id,seen:raw->>updatedAt,order_items(shopify_line_item_id),order_attributions(id)")
+          .eq("store_id",store.id).in("shopify_order_id",page.map((o:any)=>o.id)),"Read saved orders").map((r:any)=>[r.shopify_order_id,r]));
+        const orders = page.filter((o:any)=>{
+          const k:any = known.get(o.id);
+          const same = !force && k && k.seen===o.updatedAt && k.order_items?.length && (o.test || k.order_attributions?.length);
+          if (same) unchanged++;
+          return !same;
+        });
+        if (!orders.length) return;
+
+        const now = new Date().toISOString();
+        const products = new Map<string,any>(), variants = new Map<string,any>();
+        for (const o of orders) for (const li of o.lineItems?.nodes||[]) {
+          const v = li.variant;
+          if (!v?.product?.id) continue;
+          products.set(v.product.id,{store_id:store.id,shopify_product_id:v.product.id,title:v.product.title,updated_at:now});
+          if (v.id) variants.set(v.id,{product:v.product.id,store_id:store.id,shopify_variant_id:v.id,title:v.title||"",sku:li.sku||null,
+            unit_cost:num(v.inventoryItem?.unitCost?.amount),updated_at:now});
+        }
+        if (products.size) {
+          const saved = must(await admin.from("products").upsert([...products.values()],{onConflict:"store_id,shopify_product_id"}).select("id,shopify_product_id"),"Save products");
+          const productId = new Map(saved.map((r:any)=>[r.shopify_product_id,r.id]));
+          const rows = [...variants.values()].filter((v:any)=>productId.has(v.product)).map(({product,...v}:any)=>({...v,product_id:productId.get(product)}));
+          if (rows.length) must(await admin.from("variants").upsert(rows,{onConflict:"store_id,shopify_variant_id"}),"Save variants");
         }
 
-        const actualFees = (o.transactions||[]).filter((t:any)=>t.status==="SUCCESS").flatMap((t:any)=>t.fees||[]).reduce((s:number,f:any)=>s+num(f.amount?.amount),0);
-        const gross = moneyBag(o.currentSubtotalPriceSet)+moneyBag(o.currentTotalDiscountsSet);
-        const discounts = moneyBag(o.currentTotalDiscountsSet), refunds = moneyBag(o.totalRefundedSet);
-        const shipping = moneyBag(o.currentShippingPriceSet), taxes = moneyBag(o.currentTotalTaxSet);
-        // currentSubtotalPriceSet is already after discounts and returns.
-        // totalRefundedSet is that same money sent back, so it must not be subtracted again.
-        const net = Math.max(0, moneyBag(o.currentSubtotalPriceSet)+shipping);
-        const chargeAmount=Math.max(0,net+taxes);
-        const gateways=(o.paymentGatewayNames||[]).map((x:any)=>String(x).toLowerCase());
-        const usesShopifyPayments=gateways.some((x:string)=>x.includes("shopify_payments")||x.includes("shopify payments")||x.includes("shop pay"));
-        const estimatedFees=usesShopifyPayments?(chargeAmount*rates.card+(chargeAmount>0?rates.flat:0)):(chargeAmount*rates.third);
-        const fees=actualFees>0?actualFees:estimatedFees;
-        const feeEstimated=actualFees<=0&&fees>0;
-        const feeSource=actualFees>0?"shopify_actual":(usesShopifyPayments?("estimated_"+plan+"_card_rate"):("estimated_"+plan+"_third_party_shopify_fee"));
-        const fulfillment = num(fulfillmentRule?.value);
-        const variable = num(variableRule?.value);
-        const preAd = net-cogs-fulfillment-fees-variable;
+        const orderRows:any[] = [], work:any[] = [];
+        for (const o of orders) {
+          const items = o.lineItems?.nodes || [];
+          const cogs = items.reduce((s:number,li:any)=>s+num(li.currentQuantity||li.quantity)*num(li.variant?.inventoryItem?.unitCost?.amount),0);
+          const actualFees = (o.transactions||[]).filter((t:any)=>t.status==="SUCCESS").flatMap((t:any)=>t.fees||[]).reduce((s:number,f:any)=>s+num(f.amount?.amount),0);
+          const gross = moneyBag(o.currentSubtotalPriceSet)+moneyBag(o.currentTotalDiscountsSet);
+          const discounts = moneyBag(o.currentTotalDiscountsSet), refunds = moneyBag(o.totalRefundedSet);
+          const shipping = moneyBag(o.currentShippingPriceSet), taxes = moneyBag(o.currentTotalTaxSet);
+          // After a refund, Shopify's own "payments less refunds" is the money kept. It is right for full and partial refunds.
+          const net = refunds>0 && o.netPaymentSet
+            ? Math.max(0,moneyBag(o.netPaymentSet)-taxes)
+            : Math.max(0,moneyBag(o.currentSubtotalPriceSet)+shipping);
+          const chargeAmount=Math.max(0,net+taxes);
+          const gateways=(o.paymentGatewayNames||[]).map((x:any)=>String(x).toLowerCase());
+          const usesShopifyPayments=gateways.some((x:string)=>x.includes("shopify_payments")||x.includes("shopify payments")||x.includes("shop pay"));
+          const estimatedFees=usesShopifyPayments?(chargeAmount*rates.card+(chargeAmount>0?rates.flat:0)):(chargeAmount*rates.third);
+          const fees=actualFees>0?actualFees:estimatedFees;
+          const feeEstimated=actualFees<=0&&fees>0;
+          const feeSource=actualFees>0?"shopify_actual":(usesShopifyPayments?("estimated_"+plan+"_card_rate"):("estimated_"+plan+"_third_party_shopify_fee"));
+          const fulfillment = num(fulfillmentRule?.value);
+          const variable = num(variableRule?.value);
+          const preAd = net-cogs-fulfillment-fees-variable;
 
         const attrs=customMap(o.customAttributes||[]);
         const journey=o.customerJourneySummary||{};
@@ -742,8 +765,7 @@ Deno.serve(async (req) => {
         const isRebill=String(o.sourceName||"").includes("subscription_contract") || (isSubscription && customerOrderIndex && customerOrderIndex>1);
         const subscriptionKey=isSubscription && o.customer?.id && sellingPlan?.sellingPlanId ? o.customer.id+"|"+sellingPlan.sellingPlanId : (isSubscription && o.customer?.id ? o.customer.id+"|subscription" : null);
         if(isSubscription) subscriptions++;
-
-        const orderUp = await admin.from("orders").upsert({
+          orderRows.push({
           store_id:store.id,shopify_order_id:o.id,order_name:o.name,created_at:o.createdAt,currency:o.currencyCode,
           financial_status:o.displayFinancialStatus,source_name:o.sourceName||null,
           landing_site:last?.landingPage||first?.landingPage||attrs.pt_first_url||o.registeredSourceUrl||null,
@@ -755,46 +777,45 @@ Deno.serve(async (req) => {
           gross_sales:gross,discounts,refunds,shipping_revenue:shipping,taxes,net_revenue:net,cogs,
           fulfillment_cost:fulfillment,payment_fees:fees,payment_fee_estimated:feeEstimated,payment_fee_source:feeSource,
           variable_costs:variable,pre_ad_contribution:preAd,is_test:Boolean(o.test),raw:o,updated_at:new Date().toISOString()
-        },{onConflict:"store_id,shopify_order_id"}).select("id").single();
-        if (orderUp.error) throw orderUp.error;
+          });
+          work.push({o,items,net,preAd,attrs,journey,first,last,utm,clicks,browserIds,provider,customerOrderIndex});
+        }
+        const savedOrders = must(await admin.from("orders").upsert(orderRows,{onConflict:"store_id,shopify_order_id"}).select("id,shopify_order_id"),"Save orders");
+        const idOf = new Map<string,string>(savedOrders.map((r:any)=>[r.shopify_order_id,r.id]));
+        if (idOf.size!==orders.length) throw new Error("Saved "+idOf.size+" of "+orders.length+" orders");
 
-        if (orderUp.data) {
-          await admin.from("order_items").delete().eq("order_id",orderUp.data.id);
-          if(Boolean(o.test)){
-            await admin.from("order_attributions").delete().eq("order_id",orderUp.data.id);
-          }
-          if (items.length) {
-            const itemRows = items.map((li:any)=>({
-              order_id:orderUp.data.id,shopify_line_item_id:li.id,shopify_variant_id:li.variant?.id||null,
-              product_title:li.variant?.product?.title||li.name,variant_title:li.variant?.title||null,sku:li.sku||null,
-              quantity:num(li.currentQuantity||li.quantity),
-              gross_sales:num(li.originalUnitPriceSet?.shopMoney?.amount)*num(li.currentQuantity||li.quantity),
-              discounts:num(li.totalDiscountSet?.shopMoney?.amount),cogs:num(li.variant?.inventoryItem?.unitCost?.amount)*num(li.currentQuantity||li.quantity)
-            }));
-            const i = await admin.from("order_items").insert(itemRows);
-            if (i.error) throw i.error;
-          }
+        const itemRows = work.flatMap(({o,items}:any)=>items.map((li:any)=>({
+          order_id:idOf.get(o.id),shopify_line_item_id:li.id,shopify_variant_id:li.variant?.id||null,
+          product_title:li.variant?.product?.title||li.name,variant_title:li.variant?.title||null,sku:li.sku||null,
+          quantity:num(li.currentQuantity||li.quantity),
+          gross_sales:num(li.originalUnitPriceSet?.shopMoney?.amount)*num(li.currentQuantity||li.quantity),
+          discounts:num(li.totalDiscountSet?.shopMoney?.amount),cogs:num(li.variant?.inventoryItem?.unitCost?.amount)*num(li.currentQuantity||li.quantity)
+        })));
+        // Lines that Shopify no longer has on the order.
+        const gone = work.flatMap(({o,items}:any)=>{
+          const have = new Set(items.map((li:any)=>li.id));
+          return ((known.get(o.id) as any)?.order_items||[]).map((x:any)=>x.shopify_line_item_id).filter((id:any)=>id && items.length && !have.has(id));
+        });
+        if (gone.length) must(await admin.from("order_items").delete().in("order_id",[...idOf.values()]).in("shopify_line_item_id",gone),"Remove old order lines");
+        if (itemRows.length) must(await admin.from("order_items").upsert(itemRows,{onConflict:"order_id,shopify_line_item_id"}),"Save order lines");
 
-          if(Boolean(o.test)){ written++; continue; }
-          await admin.from("order_attributions").delete().eq("order_id",orderUp.data.id);
-
-          let session:any=null;
+        // Where each order came from.
+        const sessionIds=[...new Set(work.map((w:any)=>w.attrs.pt_session_id).filter(Boolean))], carts=[...new Set(work.map((w:any)=>w.o.cartToken).filter(Boolean))];
+        const bySession = new Map<string,any>(), byCart = new Map<string,any>();
+        if (sessionIds.length) for (const r of (await admin.from("tracking_sessions").select("*").eq("store_id",store.id).in("session_id",sessionIds)).data||[]) bySession.set(r.session_id,r);
+        if (carts.length) for (const r of (await admin.from("tracking_sessions").select("*").eq("store_id",store.id).in("cart_token",carts).order("last_seen_at",{ascending:true})).data||[]) byCart.set(r.cart_token,r);
+        const attributionRows:any[] = [];
+        for (const {o,net,preAd,attrs,journey,first,last,utm,clicks,browserIds,provider,customerOrderIndex} of work) {
+          if (o.test) continue;
+          const orderId = idOf.get(o.id);
           const sessionId=attrs.pt_session_id||null;
-          if(sessionId){
-            const sr=await admin.from("tracking_sessions").select("*").eq("store_id",store.id).eq("session_id",sessionId).maybeSingle();
-            session=sr.data||null;
-          }
-          if(!session && o.cartToken){
-            const sr=await admin.from("tracking_sessions").select("*").eq("store_id",store.id).eq("cart_token",o.cartToken).order("last_seen_at",{ascending:false}).limit(1).maybeSingle();
-            session=sr.data||null;
-          }
-
+          const session:any=(sessionId&&bySession.get(sessionId))||(o.cartToken&&byCart.get(o.cartToken))||null;
           const hasStrong=Boolean(session || utm.campaign || utm.content || clicks.fbclid || clicks.gclid || clicks.ttclid || clicks.msclkid);
           const hasMedium=Boolean(provider || last?.referrerUrl || first?.referrerUrl || last?.source || first?.source);
           const deterministicConfidence=session?.session_id ? 0.99 : (utm.content||clicks.fbclid||clicks.gclid||clicks.ttclid ? 0.95 : (utm.campaign ? 0.9 : 0));
           if(hasStrong){
             const det={
-              order_id:orderUp.data.id,provider:provider||providerFrom(session?.last_utm_source||session?.first_utm_source,session||{}),
+              order_id:orderId,provider:provider||providerFrom(session?.last_utm_source||session?.first_utm_source,session||{}),
               campaign_id:utm.campaign||session?.last_utm_campaign||session?.first_utm_campaign||null,
               adset_id:utm.term||session?.last_utm_term||session?.first_utm_term||null,
               ad_id:utm.content||session?.last_utm_content||session?.first_utm_content||null,
@@ -815,13 +836,13 @@ Deno.serve(async (req) => {
               attributed_revenue:net,attributed_contribution:preAd,
               evidence:{journey_ready:journey.ready||false,customer_order_index:customerOrderIndex,days_to_conversion:journey.daysToConversion,first_visit:first,last_visit:last,session_match:Boolean(session)}
             };
-            await admin.from("order_attributions").insert(det);
-            await admin.from("order_attributions").insert({...det,id:undefined,model:"blended",confidence:Math.min(1,deterministicConfidence+0.01),source_detail:"deterministic_blended"});
+            attributionRows.push(det);
+            attributionRows.push({...det,model:"blended",confidence:Math.min(1,deterministicConfidence+0.01),source_detail:"deterministic_blended"});
             attributed++;
           }else if(hasMedium){
             const modProvider=providerFrom(last?.source||first?.source||last?.referrerUrl||first?.referrerUrl,{});
             const modeled={
-              order_id:orderUp.data.id,provider:modProvider,model:"modeled",confidence:0.55,
+              order_id:orderId,provider:modProvider,model:"modeled",confidence:0.55,
               utm_source:utm.source,utm_medium:utm.medium,utm_campaign:utm.campaign,utm_content:utm.content,utm_term:utm.term,
               fbp:browserIds.fbp||null,fbc:browserIds.fbc||null,ttp:browserIds.ttp||null,touch_type:"modeled",view_through:false,
               landing_page:last?.landingPage||first?.landingPage||null,referrer_url:last?.referrerUrl||first?.referrerUrl||null,
@@ -829,61 +850,72 @@ Deno.serve(async (req) => {
               attributed_revenue:net,attributed_contribution:preAd,
               evidence:{journey_ready:journey.ready||false,source:last?.source||first?.source,source_description:last?.sourceDescription||first?.sourceDescription}
             };
-            await admin.from("order_attributions").insert(modeled);
-            await admin.from("order_attributions").insert({...modeled,id:undefined,model:"blended",confidence:0.5,source_detail:"modeled_blended"});
+            attributionRows.push(modeled);
+            attributionRows.push({...modeled,model:"blended",confidence:0.5,source_detail:"modeled_blended"});
             attributed++;
           }else{
-            await admin.from("order_attributions").insert({
-              order_id:orderUp.data.id,provider:"blended",model:"blended",confidence:0.15,
+            attributionRows.push({
+              order_id:orderId,provider:"blended",model:"blended",confidence:0.15,
               cart_token:o.cartToken||null,checkout_token:o.checkoutToken||null,touch_type:"unknown",view_through:false,source_detail:"financial_blended_fallback",
               attributed_revenue:net,attributed_contribution:preAd,
               evidence:{reason:"No deterministic click or journey evidence"}
             });
           }
         }
-        written++;
+        must(await admin.from("order_attributions").delete().in("order_id",[...idOf.values()]),"Clear old order sources");
+        if (attributionRows.length) must(await admin.from("order_attributions").insert(attributionRows,{defaultToNull:false}),"Save order sources");
+        written += orders.length;
+      };
+
+      // Start one hour before the last saved point. Orders that did not change are skipped.
+      const previous = must(await admin.from("sync_runs").select("details").eq("store_id",store.id).eq("provider","shopify")
+        .not("details->>cursor","is",null).order("started_at",{ascending:false}).limit(1),"Read last position")[0]?.details || {};
+      const DAY = 86400000;
+      let from = Date.parse(previous.cursor || store.last_shopify_sync_at || "") || startedAt-60*DAY;
+      const recheck = previous.recheck===true;
+      if (recheck) from = Math.min(from,startedAt-8*DAY);
+      details.cursor = new Date(from).toISOString();
+      const search = "updated_at:>='"+new Date(from-3600000).toISOString()+"'";
+      let after:string|null = null, finished = false;
+      for (let page=0; page<12 && Date.now()-startedAt<80000; page++) {
+        const conn:any = (await gql(`query PTOrders($after:String,$query:String){
+          orders(first:50,after:$after,sortKey:UPDATED_AT,query:$query){ pageInfo{hasNextPage endCursor} nodes{${orderFields}} }
+        }`,{after,query:search})).orders;
+        await saveOrders(conn.nodes||[],recheck);
+        const newest = conn.nodes?.[conn.nodes.length-1]?.updatedAt;
+        if (newest && Date.parse(newest)>Date.parse(details.cursor)) details.cursor = newest;
+        if (runId) await admin.from("sync_runs").update({rows_written:written,details}).eq("id",runId);
+        if (!conn.pageInfo?.hasNextPage) { finished = true; break; }
+        after = conn.pageInfo.endCursor;
+      }
+      if (!finished) throw new Error("Saved "+written+" orders so far. The next update continues from here.");
+      details.cursor = new Date(startedAt).toISOString();
+
+      // Repair orders that were saved without their products by an older, cut-off update.
+      const bare = must(await admin.from("orders").select("shopify_order_id,order_items(id)").eq("store_id",store.id).is("order_items",null).limit(25),"Find incomplete orders");
+      if (bare.length) {
+        const fixed:any = await gql(`query PTRepair($ids:[ID!]!){ nodes(ids:$ids){ ... on Order{${orderFields}} } }`,{ids:bare.map((r:any)=>r.shopify_order_id)});
+        await saveOrders((fixed.nodes||[]).filter((o:any)=>o?.id && o.lineItems?.nodes?.length),true);
       }
 
-      let catalogUpdated = 0;
-      try {
-        const catalogQuery = `query Catalog($cursor:String){
-          products(first:100, after:$cursor){
-            pageInfo{hasNextPage endCursor}
-            nodes{id title variants(first:20){nodes{price}}}
-          }
-        }`;
-        let cursor: string | null = null;
-        for (let page=0; page<10; page++) {
-          const cr = await fetch(`https://${shop}/admin/api/${version}/graphql.json`,{
-            method:"POST",
-            headers:{"content-type":"application/json","x-shopify-access-token":shopifyAccessToken},
-            body:JSON.stringify({query:catalogQuery,variables:{cursor}})
-          });
-          const cp = await cr.json();
-          const conn = cp.data?.products;
-          if (!conn) break;
-          for (const product of conn.nodes || []) {
-            const prices = (product.variants?.nodes || []).map((v:any)=>num(v.price)).filter((v:number)=>Number.isFinite(v));
-            const paid = prices.filter((v:number)=>v>0);
-            const website = paid.length ? Math.min(...paid) : (prices.length ? 0 : null);
-            await admin.from("products").upsert({
-              store_id:store.id,shopify_product_id:product.id,title:product.title,
-              website_price:website,updated_at:new Date().toISOString()
-            },{onConflict:"store_id,shopify_product_id"});
-            catalogUpdated++;
-          }
-          if (!conn.pageInfo?.hasNextPage) break;
-          cursor = conn.pageInfo.endCursor;
-        }
-      } catch (_catalogError) {}
+      // Count the last 7 days on both sides. If they differ, the next update re-reads those days once.
+      const since = new Date(startedAt-7*DAY).toISOString(), until = new Date(startedAt-5*60000).toISOString();
+      const counted:any = await gql(`query PTCount($query:String){ ordersCount(query:$query){count} }`,{query:"created_at:>='"+since+"' created_at:<='"+until+"'"});
+      const mine = await admin.from("orders").select("id",{count:"exact",head:true}).eq("store_id",store.id).gte("created_at",since).lte("created_at",until);
+      const shopifyCount = Number(counted.ordersCount?.count ?? -1), appCount = Number(mine.count ?? -1);
+      details.check = {days:7,shopify:shopifyCount,app:appCount,match:shopifyCount===appCount,at:new Date().toISOString()};
+      const lastRecheck = recheck ? startedAt : Date.parse(previous.rechecked_at||"")||0;
+      if (lastRecheck) details.rechecked_at = new Date(lastRecheck).toISOString();
+      if (!details.check.match && startedAt-lastRecheck>6*3600000) details.recheck = true;
 
-      await admin.from("stores").update({last_shopify_sync_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",store.id);
-      await admin.from("integration_credentials").update({last_sync_at:new Date().toISOString(),last_error:null}).eq("id",cred.id);
-      if (runId) await admin.from("sync_runs").update({status:"success",finished_at:new Date().toISOString(),rows_written:written,message:"Shopify + attribution sync complete",details:{attributed,subscriptions,catalog:catalogUpdated}}).eq("id",runId);
-      const testCount=orders.filter((x:any)=>Boolean(x.test)).length;
-      return json({ok:true,message:"Synced "+written+" Shopify orders ("+historyDays+"-day history). "+testCount+" test order"+(testCount===1?" was":"s were")+" excluded from analytics."+(hasCustomers?"":" Customer/LTV features are limited until read_customers is granted."),rows:written,attributed,subscriptions,test_orders:testCount,plan,history_days:historyDays,customer_features:hasCustomers,missing_optional_scopes:missingOptional});
+      Object.assign(details,{attributed,subscriptions,unchanged,seconds:Math.round((Date.now()-startedAt)/1000)});
+      const doneAt = new Date().toISOString();
+      await admin.from("stores").update({last_shopify_sync_at:doneAt,updated_at:doneAt}).eq("id",store.id);
+      await admin.from("integration_credentials").update({last_sync_at:doneAt,last_error:null}).eq("id",cred.id);
+      if (runId) await admin.from("sync_runs").update({status:"success",finished_at:doneAt,rows_written:written,message:"Shopify update finished",details}).eq("id",runId);
+      return json({ok:true,message:"Shopify is up to date. "+written+" order"+(written===1?"":"s")+" updated.",rows:written,check:details.check,plan,customer_features:hasCustomers,missing_optional_scopes:missingOptional});
     } catch (e:any) {
-      if (runId) await admin.from("sync_runs").update({status:"error",finished_at:new Date().toISOString(),message:String(e?.message||e)}).eq("id",runId);
+      if (runId) await admin.from("sync_runs").update({status:"error",finished_at:new Date().toISOString(),message:String(e?.message||e),details}).eq("id",runId);
       return json({error:String(e?.message||e)},500);
     }
   }

@@ -1,0 +1,1 @@
+{"imports":{"npm:@supabase/supabase-js@2.118.0":"./fake.ts","jsr:@supabase/functions-js/edge-runtime.d.ts":"./empty.ts"}}
