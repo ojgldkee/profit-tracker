@@ -71,7 +71,7 @@
     if(!get("planning-status")||!state.planning||!state.store)return;
     const {orders,suppliers,bills,subs,errors}=state.planning;
     const c=String(state.store.currency||"USD").toUpperCase(),m=v=>money(v,c);
-    const today=storeToday(),start=isoStart(state.range),end=today;
+    const today=storeToday(),start=isoStart(state.range),end=rangeEnd();
     const dayRows=(state.daily||[]).filter(d=>d.day>=start&&d.day<=end);
     const days=new Map(dayRows.map(d=>[d.day,d]));
     const tx=(state.reignTx||[]).filter(t=>String(t.currency||"USD").toUpperCase()===c);

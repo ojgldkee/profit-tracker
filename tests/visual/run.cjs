@@ -159,6 +159,15 @@ function filterRows(rows, url){
         await page.waitForTimeout(400);
         await page.screenshot({path:path.join(outDir,size+"-menu.png")});
       }
+      // Yesterday is exactly one finished day on every page
+      await page.evaluate(()=>{document.getElementById("metric-drawer").classList.add("hidden");document.body.classList.remove("nav-open");document.querySelector('#range-chips button[data-range="-1"]').click()});
+      await page.waitForFunction(()=>state.range===-1&&PT.win&&!PT.partial&&!document.body.classList.contains("is-loading"),null,{timeout:20000});
+      for(const p of pages){await page.evaluate(x=>openPage(x),p);await page.waitForTimeout(120)}
+      const y=await page.evaluate(()=>{openPage("today");const d=shiftDate(storeToday(),-1),t=PTLedger.totals(PT.ledger,d,d),v=PT.compute().t;
+        return {title:document.getElementById("page-title").textContent,sales:[t.sales,v.sales],net:[t.netSales,summary().net],profit:[t.profitEstimate,summary().profit],spend:[t.adSpend,state.ads.reduce((s,a)=>s+Number(a.spend),0)],otherDays:state.orders.filter(o=>PTLedger.dayOf(o.created_at,storeZone())!==d).length+state.ads.filter(a=>a.day!==d).length,orders:v.orders}});
+      console.log(size+": yesterday "+JSON.stringify(y));
+      if(y.title!=="Yesterday"||y.otherDays||!y.orders||[y.sales,y.net,y.profit,y.spend].some(([a,b])=>Math.abs(a-b)>0.02)) problems.push(size+": Yesterday does not match the day itself");
+      await page.screenshot({path:path.join(outDir,size+"-yesterday.png")});
       // dates stay the same when changing pages
       await page.evaluate(()=>{document.body.classList.remove("nav-open");document.querySelector('#range-chips button[data-range="7"]').click()});
       await page.waitForFunction(()=>state.range===7&&!document.body.classList.contains("is-loading"),null,{timeout:20000});

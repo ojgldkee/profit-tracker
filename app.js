@@ -17,7 +17,11 @@ const addLocalDays=(days,from=new Date())=>{const d=new Date(from);d.setDate(d.g
 const storeZone=()=>state.store?.timezone||"America/Los_Angeles";
 const storeToday=()=>new Intl.DateTimeFormat("en-CA",{timeZone:storeZone(),year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
 const shiftDate=(dateStr,days)=>{const [y,m,d]=dateStr.split("-").map(Number);return new Date(Date.UTC(y,m-1,d+days)).toISOString().slice(0,10)};
-const isoStart=days=>days>=3000?"0001-01-01":shiftDate(storeToday(),-(days-1));
+/* Yesterday is one finished day. It is kept as range -1 everywhere, so "days back" math goes through rangeDays. */
+const YESTERDAY=-1;
+const isoStart=days=>days===YESTERDAY?shiftDate(storeToday(),-1):days>=3000?"0001-01-01":shiftDate(storeToday(),-(days-1));
+const rangeEnd=()=>state.range===YESTERDAY?shiftDate(storeToday(),-1):storeToday();
+const rangeDays=()=>state.range===YESTERDAY?1:state.range;
 const zonedMidnight=dateStr=>{
   if(dateStr==="0001-01-01")return "0001-01-01T00:00:00Z";
   const tz=storeZone();
@@ -220,7 +224,7 @@ function showSyncWarning(){
 async function loadData(){
   const monthStart=storeToday().slice(0,8)+"01";
   const monthDays=Math.max(1,Math.round((new Date(storeToday()+"T12:00:00Z")-new Date(monthStart+"T12:00:00Z"))/86400000)+1);
-  const extendedDays=Math.max(state.range*2,30,monthDays);
+  const extendedDays=Math.max(rangeDays()*2,30,monthDays);
   const extendedStart=isoStart(extendedDays);
   const currentStart=isoStart(state.range);
   const storeId=state.store?.id;if(!storeId)return;
@@ -258,9 +262,9 @@ async function loadData(){
   state.reignTx=reignTx.data||[];
   showSyncWarning();
   state.dailyAll=dailyAll.data||[];
-  state.daily=state.dailyAll.filter(x=>x.day>=currentStart&&x.day<=storeToday());
+  state.daily=state.dailyAll.filter(x=>x.day>=currentStart&&x.day<=rangeEnd());
   const prevEnd=state.range>=3000?currentStart:new Date(new Date(currentStart+"T00:00:00Z").getTime()-86400000).toISOString().slice(0,10);
-  const prevStart=state.range>=3000?currentStart:new Date(new Date(currentStart+"T00:00:00Z").getTime()-state.range*86400000).toISOString().slice(0,10);
+  const prevStart=state.range>=3000?currentStart:new Date(new Date(currentStart+"T00:00:00Z").getTime()-rangeDays()*86400000).toISOString().slice(0,10);
   state.previousDaily=state.range>=3000?[]:state.dailyAll.filter(x=>x.day>=prevStart&&x.day<=prevEnd);
   // Only count the Meta account explicitly configured for the selected store.
   // Historic imports from other BM accounts stay in the database for audit, never in the active ledger.
@@ -269,10 +273,12 @@ async function loadData(){
   const liveProviders=new Set((state.integrations||[]).filter(x=>x.status==="connected").map(x=>x.provider));
   state.excludedAds=allAds.filter(a=>a.provider==="meta"&&!allowed.has(metaAccountKey(a.account_id)));
   state.adComparisonRows=allAds.filter(a=>a.provider==="meta"?allowed.has(metaAccountKey(a.account_id)):liveProviders.has(a.provider));
-  state.ads=state.adComparisonRows.filter(a=>a.day>=currentStart);
-  state.orders=orders.data||[];state.products=products.data||[];state.catalog=catalog.data||[];state.expenses=expenses.data||[];
-  state.creatives=creatives.data||[];state.creativeDaily=creativeDaily.data||[];
-  state.customerDaily=(customerDaily.data||[]).filter(x=>x.day>=currentStart);
+  /* Ranges that end before today (Yesterday) must not pick up today. */
+  const lastDay=rangeEnd(), stopAt=zonedMidnight(shiftDate(lastDay,1)), upTo=rows=>(rows||[]).filter(x=>x.day<=lastDay);
+  state.ads=state.adComparisonRows.filter(a=>a.day>=currentStart&&a.day<=lastDay);
+  state.orders=(orders.data||[]).filter(o=>Date.parse(o.created_at)<Date.parse(stopAt));state.products=products.data||[];state.catalog=catalog.data||[];state.expenses=expenses.data||[];
+  state.creatives=creatives.data||[];state.creativeDaily=upTo(creativeDaily.data);
+  state.customerDaily=upTo(customerDaily.data).filter(x=>x.day>=currentStart);
   state.customerSummary=customerSummary.data||null;
   state.subscriptions=subscriptions.data||[];
   state.subscriptionSummary=subscriptionSummary.data||null;
@@ -281,7 +287,7 @@ async function loadData(){
   state.cohortWeekly=cohortWeekly.data||[];
   state.anomalyAlerts=anomalyAlerts.data||[];
   state.attributionSummary=attributionSummary.data||[];
-  state.attributionDaily=attributionDaily.data||[];
+  state.attributionDaily=upTo(attributionDaily.data);
   state.freshness=freshness.data||null;
   state.assets=assets.data||[];
   } finally { setBusy(false); }
@@ -331,7 +337,7 @@ function reignSaleType(t){return ["direct_sale","direct_sale_no_vault","capture"
 function reignPaid(t){return t.outcome==="succeeded"&&reignSaleType(t)}
 function reignSubscriptionAttempt(t){return (t.subscription_type==="initial"||t.subscription_type==="rebill"||n(t.billing_cycle)>=1)&&(reignSaleType(t)||t.type==="pre_auth")}
 function rebillSummary(){
-  const start=isoStart(state.range), end=storeToday();
+  const start=isoStart(state.range), end=rangeEnd();
   const rows=(state.reignTx||[]).filter(t=>{
     if(!reignPaid(t)) return false;
     if(!(t.subscription_type==="rebill"||n(t.billing_cycle)>=1)) return false;
@@ -377,9 +383,9 @@ async function uploadAvatar(file){
 function render(){
   const s=summary(),currency=state.store?.currency||"USD";
   if($("range-note")){
-    const start=state.range>=3000?(state.dailyAll[0]?.day||storeToday()):isoStart(state.range), end=storeToday();
+    const start=state.range>=3000?(state.dailyAll[0]?.day||storeToday()):isoStart(state.range), end=rangeEnd();
     const fmt=d=>new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",timeZone:"UTC"}).format(new Date(d+"T12:00:00Z"));
-    const name=state.range<=1?"Today":state.range===7?"Week":state.range===30?"30 days":state.range===90?"3 months":state.range===365?"Year":state.range>=3000?"All time":"Last "+state.range+" days";
+    const name=state.range===YESTERDAY?"Yesterday":state.range<=1?"Today":state.range===7?"Week":state.range===30?"30 days":state.range===90?"3 months":state.range===365?"Year":state.range>=3000?"All time":"Last "+state.range+" days";
     $("range-note").textContent=name+" · "+(start===end?fmt(end):fmt(start)+"–"+fmt(end))+" · "+zoneLabel();
   }
   document.querySelectorAll("#range-chips button").forEach(b=>b.classList.toggle("active", Number(b.dataset.range)===Number(state.range)));
@@ -489,14 +495,18 @@ function attachMetricExplainers(){
 $("metric-drawer-close").onclick=()=>$("metric-drawer").classList.add("hidden");
 
 
+/* When Facebook was last read. A quiet account or the first minutes of a new day is not "stale". */
+function adsCheckedAt(){
+  const synced=(state.integrations||[]).filter(x=>x.provider==="meta"&&x.status==="connected").map(x=>x.last_sync_at);
+  return [state.freshness?.latest_ad_update_at,...synced].filter(Boolean).map(x=>Date.parse(x)).sort((a,b)=>b-a)[0]||null;
+}
 function renderFreshness(){
   const el=$("freshness-badge");if(!el)return;
-  const f=state.freshness||{},today=storeToday(),latest=f.latest_ad_day||null;
-  const updated=f.latest_ad_update_at?new Date(f.latest_ad_update_at):null;
-  const minutes=updated?Math.max(0,Math.round((Date.now()-updated.getTime())/60000)):null;
-  const stale=!latest||latest<today||minutes==null||minutes>90;
+  const latest=state.freshness?.latest_ad_day||null, updated=adsCheckedAt();
+  const minutes=updated?Math.max(0,Math.round((Date.now()-updated)/60000)):null;
+  const stale=minutes==null||minutes>90;
   el.className="freshness-badge "+(stale?"stale":"live");
-  el.innerHTML=stale?'<i class="fa-solid fa-triangle-exclamation"></i> Data stale':('<i class="fa-solid fa-circle"></i> Ads updated '+(minutes<2?"just now":minutes+"m ago"));
+  el.innerHTML=stale?'<i class="fa-solid fa-triangle-exclamation"></i> Ads not updating':('<i class="fa-solid fa-circle"></i> Ads updated '+(minutes<2?"just now":minutes+"m ago"));
   el.title=latest?"Latest ad day: "+latest:"No ad data synced";
 }
 
@@ -1246,7 +1256,7 @@ function renderAds(){
   const inventory=state.adInventory?.store===state.store?.id&&Date.now()-state.adInventory.at<=300000?state.adInventory:null;
   const shortDay=d=>new Date(d+"T12:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"UTC"});
   const latest=storeToday(),y=shiftDate(latest,-1),before=shiftDate(latest,-2);
-  const focus=state.range<=1?latest:y, prior=state.range<=1?y:before;
+  const todayOnly=state.range===1, focus=todayOnly?latest:y, prior=todayOnly?y:before;
   const compare=(state.adComparisonRows||[]).filter(campaignScope);
   const accountKeys=day=>new Set(compare.filter(x=>x.day===day).map(x=>x.provider+"|"+(x.provider==="meta"?metaAccountKey(x.account_id):x.account_id)));
   const nowKeys=accountKeys(focus),priorKeys=accountKeys(prior);
@@ -1254,7 +1264,7 @@ function renderAds(){
   const dayNow=comparisonFor(compare,focus),dayBefore=comparisonFor(compare,prior);
   const format=(row,key)=>!row?"—":key==="roas"?(row.spend?(row.revenue/row.spend).toFixed(2)+"×":"—"):key==="cpa"?(row.purchases?money(row.spend/row.purchases,c):"—"):key==="purchases"?row.purchases.toLocaleString():money(row[key],c);
   const cap=document.querySelector("#page-ads .ax-caption strong");
-  if(cap)cap.textContent=state.range<=1?"Today":"Yesterday";
+  if(cap)cap.textContent=todayOnly?"Today":"Yesterday";
   $("ad-morning-date").textContent=shortDay(focus)+" vs "+shortDay(prior)+" · Account total";
   $("ad-morning").innerHTML=[["Reported ROAS","roas"],["CPA","cpa"],["Purchases","purchases"],["Spend","spend"],["Reported revenue","revenue"]].map(([label,key])=>'<div class="morning-tile"><span>'+label+'</span><b>'+format(dayNow,key)+'</b><div>'+deltaHtml(sameCoverage?rateDelta(dayNow,dayBefore,key):null,key==="cpa",key==="spend")+' <small>was '+format(dayBefore,key)+'</small></div></div>').join("");
   const alerts=[];
@@ -1264,7 +1274,7 @@ function renderAds(){
     const roas=rateDelta(dayNow,dayBefore,"roas"),cpa=rateDelta(dayNow,dayBefore,"cpa");
     if(roas!=null&&roas<=-.15)alerts.push("Reported ROAS fell "+Math.round(-roas*100)+"%.");
     if(cpa!=null&&cpa>=.15)alerts.push("CPA rose "+Math.round(cpa*100)+"%.");
-    if(dayNow.spend>0&&dayNow.purchases===0)alerts.push((state.range<=1?"Today":"Yesterday")+" had spend but no reported purchases.");
+    if(dayNow.spend>0&&dayNow.purchases===0)alerts.push((todayOnly?"Today":"Yesterday")+" had spend but no reported purchases.");
   }
   const fresh=(state.integrations||[]).filter(x=>providers.includes(x.provider)&&x.status==="connected"&&(state.provider==="all"||x.provider===state.provider));
   if(fresh.some(x=>!x.last_sync_at||Date.now()-Date.parse(x.last_sync_at)>45*60000))alerts.push("One or more ad sources are stale; verify data before changing budgets.");
@@ -1662,10 +1672,11 @@ function renderHealth(){
   const shopify=state.integrations.find(x=>x.provider==="shopify");
   const meta=state.integrations.find(x=>x.provider==="meta");
   const synced=state.integrations.some(x=>x.last_sync_at);
-  const hardErrors=state.integrations.some(x=>x.last_error||x.status==="needs_credentials");
+  /* A source that was never connected (like TikTok) is not a broken connection. */
+  const hardErrors=state.integrations.some(x=>x.last_error||(x.status==="needs_credentials"&&x.last_sync_at));
   const latest=state.freshness?.latest_ad_day||null;
-  const today=storeToday();
-  const adsStale=Boolean(meta)&&(!latest||latest<today);
+  const checked=adsCheckedAt();
+  const adsStale=Boolean(meta)&&(!checked||Date.now()-checked>90*60000);
   const hasError=hardErrors||adsStale;
   $("health-dot").classList.toggle("good",synced&&!hasError);
   $("health-title").textContent=hardErrors?"Connection needs API credentials":adsStale?"Ad data is stale":synced?"Data syncing":shopify?.status==="connected"?"Shopify connected":"Setup incomplete";

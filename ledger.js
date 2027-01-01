@@ -205,7 +205,7 @@
       if(!id) continue;
       (itemsByOrder.get(id)||itemsByOrder.set(id,[]).get(id)).push(li);
     }
-    const seen=new Set(); const clean=[];
+    const seen=new Set(); const clean=[], tests=[];
     let skippedTest=0, skippedVoided=0, duplicates=0;
     for(const o of input.orders||[]){
       const key=o.shopify_order_id||o.id||o.order_name;
@@ -213,7 +213,7 @@
       seen.add(key);
       const items=itemsByOrder.get(o.id)||[];
       if(isVoided(o)){skippedVoided++; continue}
-      if(isTestOrder(o, items)){skippedTest++; continue}
+      if(isTestOrder(o, items)){skippedTest++; tests.push(o); continue}
       clean.push(o);
     }
     const refundDays=matchRefunds(clean, input.reignTx);
@@ -268,7 +268,8 @@
       d.bills+=n(e.amount);
       if(String(e.category||"")==="dispute_alert") d.chargebackFees+=n(e.amount);
     }
-    return {tz, days, rows, costShare:share, skippedTest, skippedVoided, duplicates, unmatchedPayments:pay.unmatchedPayments};
+    return {tz, days, rows, costShare:share, skippedTest, skippedVoided, duplicates, /* A payment for a test order is explained, so it is not a red flag. */
+      unmatchedPayments:matchPayments(tests, pay.unmatchedPayments).unmatchedPayments};
   }
 
   function totals(ledger, start, end){

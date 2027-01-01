@@ -149,7 +149,7 @@
     const box = $("expense-summary");
     const {series, once} = groups();
     const start = isoStart(state.range);
-    const end = storeToday();
+    const end = rangeEnd();
     const allInRange = (state.expenses||[]).filter(x=>x.day>=start&&x.day<=end).reduce((n,x)=>n+(Number(x.amount)||0),0);
     const burn = series.reduce((n,s)=>n+monthlyOf(s.amount, s.cadence, s.every), 0);
     const {big, small, bigTotal, smallTotal} = PTLedger.splitBills(once);
