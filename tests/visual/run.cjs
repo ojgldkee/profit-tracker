@@ -81,6 +81,18 @@ function filterRows(rows, url){
       }
       if(url.pathname.startsWith("/rest/v1/")){
         const table=url.pathname.split("/").pop();
+        const method=route.request().method();
+        if(method!=="GET"&&["supplier_purchases","products"].includes(table)){
+          const list=fx.tables[table]=fx.tables[table]||[], sent=JSON.parse(route.request().postData()||"null"); let out=filterRows(list,url);
+          if(method==="POST"){out=[{id:"sp"+list.length,...sent}];list.push(...out)}
+          else if(method==="PATCH") out.forEach(r=>Object.assign(r,sent));
+          else if(method==="DELETE") fx.tables[table]=list.filter(r=>!out.includes(r));
+          if(table==="supplier_purchases") for(const r of [...out]){ // what the database does by itself
+            fx.tables.cost_rules=fx.tables.cost_rules.filter(c=>!(c.label===r.product_title&&Number(c.priority)===Number(r.units)));
+            if(method!=="DELETE") fx.tables.cost_rules.push({id:"cr"+r.units+r.product_title,store_id:fx.store.id,kind:"qty_cost",label:r.product_title,priority:r.units,value:r.amount,active:true});
+          }
+          return route.fulfill({json:out});
+        }
         const rows=filterRows(fx.tables[table]||[],url);
         const single=(route.request().headers()["accept"]||"").includes("vnd.pgrst.object");
         if(single) return route.fulfill({status:rows.length?200:406,json:rows[0]||{code:"PGRST116",message:"no rows"}});
@@ -120,6 +132,21 @@ function filterRows(rows, url){
         const bad=await page.evaluate(()=>[...document.querySelectorAll("#creative-grid .mc-card")].filter(c=>{const t=c.querySelector(".mc-thumb"),i=t.querySelector("img");return !i||i.naturalWidth/i.naturalHeight>3||Math.abs(t.clientWidth*5/4-t.clientHeight)>2||i.clientHeight>t.clientHeight}).length+"/"+document.querySelectorAll("#creative-grid .mc-card").length);
         console.log(size+": ad pictures wrong "+bad);
         if(!/^0\/[1-9]/.test(bad)) problems.push(size+": ad pictures wrong "+bad);
+      }
+      if(name==="products"&&hasNew){
+        const keep=JSON.stringify([fx.tables.cost_rules,fx.tables.supplier_purchases||[],fx.tables.products||[]]);
+        const title="Thick Toenail Clippers", before=await page.evaluate(()=>PT.compute().t.costMissingOrders);
+        const picked=await page.evaluate(t=>{const el=[...document.querySelectorAll("#page-products [data-title],#page-products button,#page-products .list-row")].find(e=>(e.dataset.title||e.textContent).includes(t));el?.click();return !!el},title);
+        await page.waitForTimeout(300);
+        if(!picked||!await page.$(".product-card .unit-cost")) problems.push(size+": could not open a product to type a cost");
+        else{
+          await page.fill('.unit-cost[data-qty="1"]',"7.50"); await page.fill('.unit-cost[data-qty="2"]',"11.30"); await page.click(".unit-save"); await page.waitForTimeout(2500);
+          const got=await page.evaluate(t=>({toast:document.getElementById("toast").textContent,table:PT.win.costTable[t],missing:PT.compute().t.costMissingOrders}),title);
+          console.log(size+": typed cost "+JSON.stringify(got)+" missing before "+before);
+          if(!got.table||got.table[1]!==7.5||got.table[2]!==11.3||!fx.tables.supplier_purchases.some(r=>r.product_title===title&&Number(r.units)===2&&Number(r.amount)===11.3)) problems.push(size+": a typed cost did not reach the database");
+        }
+        [fx.tables.cost_rules,fx.tables.supplier_purchases,fx.tables.products]=JSON.parse(keep);
+        await page.evaluate(()=>{Object.keys(localStorage).filter(k=>k.startsWith("pt_qty_cost_")).forEach(k=>localStorage.removeItem(k));return loadData().then(()=>render())}); await page.waitForTimeout(1500);
       }
       if(name==="expenses"&&hasNew){
         await page.screenshot({path:path.join(outDir,size+"-expenses-closed.png"),fullPage:true});
