@@ -14,4 +14,4 @@ The new version is the `syncShopify` part of `supabase/functions/profit-api/inde
 
 Only that one part changes in the live function. The rest of the live file differs a little from this repo, so do not paste the whole file over it.
 
-Test: `SUPABASE_URL=x deno run -A --no-check --import-map=tests/sync/map.json tests/sync/run.ts`
+Test: see tests/sync/README.md
