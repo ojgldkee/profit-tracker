@@ -355,7 +355,7 @@
       ["VIP already inside that",vip.shopify,"memo"],
       ["Payment fees",-s.fees,"minus"],
       ["Ad spend",-s.adSpend,"minus"],
-      [b.supplierKnown?"Supplier cost":"Supplier cost, known orders",-s.cogs,"minus"],
+      [b.supplierKnown?"Supplier cost":"Supplier cost",-s.cogs,"minus"],
       ["Fulfillment and other order costs",-(n(s.fulfillment)+n(s.variable)),"minus"],
       ...expenseBreakdown(s).map(([label,amount])=>[label,-amount,"minus"]),
       ["Net profit",cash,"final"]

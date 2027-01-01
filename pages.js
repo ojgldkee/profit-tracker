@@ -33,6 +33,7 @@
         const total=seen?median(seen.charged):null;
         let cost=L.tierCost(PT.win.costTable,g.title,units), source="saved";
         if(cost==null && seen && seen.supplier.length){cost=median(seen.supplier); source="supplier"}
+        if(cost==null && total!=null){cost=L.guessUnits(PT.win.costTable,g.title,units); if(cost==null&&PT.ledger.costShare!=null) cost=L.round2(total*PT.ledger.costShare); if(cost!=null) source="guess"}
         const e=total==null?null:L.orderEconomics({price:total},cost);
         return {units, total, cost, source, e, count:seen?seen.charged.length:0};
       });
@@ -53,7 +54,7 @@
         const at=cpa=>m?miss:'<b class="'+(e.at[cpa]>=0?"good":"bad")+'">'+usd(e.at[cpa])+'</b>';
         return '<div class="pt-prow"><span data-l="Order"><b>'+u+'</b><small>'+r.count+' order'+(r.count===1?"":"s")+'</small></span>'
           +'<span data-l="Order total">'+usd(r.total)+'</span>'
-          +'<span data-l="Cost">'+(m?miss:usd(r.cost)+(r.source==="supplier"?'<small>supplier receipts</small>':""))+'</span>'
+          +'<span data-l="Cost">'+(m?miss:usd(r.cost)+(r.source==="supplier"?'<small>supplier receipts</small>':r.source==="guess"?'<small>a guess, no cost saved</small>':""))+'</span>'
           +'<span data-l="Fee (guess)">'+usd(e.fee)+'</span>'
           +'<span data-l="Profit per order">'+(m?miss:'<b class="'+(e.profit>=0?"good":"bad")+'">'+usd(e.profit)+'</b>')+'</span>'
           +'<span data-l="Breakeven CPA">'+(m?miss:usd(e.breakevenCpa))+'</span>'
@@ -128,21 +129,21 @@
     const G=PT.GOAL, today=v.today, end=today>G.end?G.end:today;
     const started=today>=G.start, covered=PT.win.since<=G.start;
     const t=started&&covered?L.totals(PT.ledger,G.start,end):null;
-    const so=t?t.profitBeforeMissing:0;
+    const so=t?t.profitEstimate:0;
     const g=L.goalPace(so,G.target,today>G.end?G.end:today,G.start,G.end);
     const share=Math.max(0,Math.min(1,so/G.target));
     const tile=(a,b,c,tone)=>'<div class="pt-tile pt-static '+(tone||"")+'"><span>'+a+'</span><b>'+b+'</b><small>'+(c||"")+'</small></div>';
     let top;
     if(!started) top=tile("Real profit so far",usd(0),G.label+" starts "+niceDay(G.start))+tile("Goal",usd0(G.target),"")+tile("Needed each day",usd0(g.needPerDay),g.totalDays+" days in "+G.label);
     else if(!covered) top=tile("Real profit so far","—","Pick a longer date range so January is loaded");
-    else top=tile("Real profit so far",t.costMissing?"Cost missing":usd(so),t.costMissing?"Most it could be: "+usd(so)+". "+t.costMissingOrders+" order(s) have no cost.":"After product cost, fees, ads and bills",t.costMissing?"warn":so>=0?"good":"bad")
+    else top=tile(t.costMissing?"Profit so far (estimated)":"Real profit so far",usd(so),t.costMissing?"Guessing "+usd(t.costGuess)+" of product cost on "+t.costMissingOrders+" order(s)":"After product cost, fees, ads and bills",so>=0?"good":"bad")
       +tile("Left to reach "+usd0(G.target),usd0(Math.max(0,g.remaining)),g.daysLeft+" day"+(g.daysLeft===1?"":"s")+" left after today")
       +tile("Needed each day",usd0(g.needPerDay),"From today through "+niceDay(G.end),g.onPace?"good":"")
       +tile("Pace",g.onPace?"On pace":"Behind","Even pace is "+usd0(g.evenPace)+" a day",g.onPace?"good":"bad");
     let days="";
     if(started && covered){
       days='<article class="card"><div class="pt-cardhead"><h3>Each day</h3></div><div class="pt-gtable"><div class="pt-grow pt-ghead"><span>Day</span><span>Sales</span><span>Ad spend</span><span>Profit</span></div>'
-        +L.eachDay(G.start,end).reverse().map(day=>{const d=L.totals(PT.ledger,day,day);return '<div class="pt-grow"><span>'+niceDay(day)+'</span><span data-l="Sales">'+usd(d.netSales)+'</span><span data-l="Ad spend">'+usd(d.adSpend)+'</span><span data-l="Profit">'+(d.costMissing?miss:'<b class="'+(d.profit>=0?"good":"bad")+'">'+usd(d.profit)+'</b>')+'</span></div>'}).join("")+'</div></article>';
+        +L.eachDay(G.start,end).reverse().map(day=>{const d=L.totals(PT.ledger,day,day);return '<div class="pt-grow"><span>'+niceDay(day)+'</span><span data-l="Sales">'+usd(d.netSales)+'</span><span data-l="Ad spend">'+usd(d.adSpend)+'</span><span data-l="Profit">'+'<b class="'+(d.profitEstimate>=0?"good":"bad")+'">'+usd(d.profitEstimate)+'</b>'+(d.costMissing?" est.":"")+'</span></div>'}).join("")+'</div></article>';
     }
     root.innerHTML='<div class="pt-tiles pt-small">'+top+'</div><div class="pt-bar"><i style="width:'+(share*100).toFixed(1)+'%"></i></div><p class="pt-note">'+(started?(share*100).toFixed(1)+"% of "+usd0(G.target)+". ":"")+'Real profit only: sales minus refunds, product cost, fees (a guess until real fees are in), ad spend and bills. Expected VIP is not counted.</p>'+days;
   }

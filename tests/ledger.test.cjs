@@ -354,10 +354,27 @@ test("What to do: live campaigns keep their label, campaigns already off get a r
   const t="2026-12-31";
   let a=L.adVerdict(c(),"ACTIVE",t); assert.equal(a.label,"Watch"); assert.equal(a.day,"2027-01-04"); near(a.profit,-0.08); assert.equal(a.guess,true);
   a=L.adVerdict(c({label:"Turn off",ageDays:10,first:"2026-12-22"}),"ACTIVE",t); assert.equal(a.label,"Turn off"); assert.equal(a.rank,1); assert.equal(a.when,"Now, day 10");
-  a=L.adVerdict(c({costMissing:true}),"ACTIVE",t); assert.equal(a.profit,null); assert.equal(a.costMissing,true);
+  a=L.adVerdict(c({costMissing:true}),"ACTIVE",t); near(a.profit,-0.08); assert.equal(a.costMissing,true); assert.equal(a.guess,true);
   assert.equal(L.adVerdict(c({label:"Turn off"}),"PAUSED",t).label,"Lost money");
   assert.equal(L.adVerdict(c({label:"Keep"},{profitWithVip:40}),"PAUSED",t).label,"Made money");
-  assert.equal(L.adVerdict(c({costMissing:true}),"PAUSED",t).label,"Can't tell");
+  assert.equal(L.adVerdict(c({},{profitWithVip:null}),"PAUSED",t).label,"Can't tell");
   assert.equal(L.adVerdict(null,"ACTIVE",t).label,"New"); assert.equal(L.adVerdict(null,"PAUSED",t).label,"Never ran");
   assert.equal(L.adVerdict(c({on:false}),"UNKNOWN",t).label,"Lost money");
+});
+
+/* ---------- estimated profit when a cost is missing ---------- */
+test("a missing cost is guessed for the estimate only, and is never mixed into real cost",()=>{
+  const costs={"Pickup Tool":{1:8,2:12,6:36}};
+  near(L.guessUnits(costs,"Pickup Tool",21),126); near(L.guessUnits(costs,"Pickup Tool",3),18); near(L.guessUnits({X:{2:10}},"X",1),5); assert.equal(L.guessUnits(costs,"Clippers",1),null);
+  const known=order({net_revenue:20}), big=order({net_revenue:200}), none=order({net_revenue:10});
+  const led=L.buildLedger({tz:TZ,costTable:costs,orders:[known,big,none],items:[item(known.id,"Pickup Tool",1),item(big.id,"Pickup Tool",21),item(none.id,"Clippers",1)],ads:[{day:"2026-12-20",spend:10}]});
+  const day=led.rows[0].day, t=L.totals(led,day,day);
+  near(led.costShare,0.4); near(t.cost,8); near(t.costGuess,126+4); assert.equal(t.profit,null);
+  near(t.profitEstimate,t.profitBeforeMissing-130);
+  const m=L.productMargins(led,day,day).get("Clippers"); assert.equal(m.costMissing,true); near(m.cost,4); assert.ok(m.perOrder!=null);
+  const r=L.legacyDailyRows(led,day,day,"s")[0]; near(r.contribution_profit,t.profitEstimate); near(r.cogs,138);
+});
+test("with every cost known the estimate is exactly the profit",()=>{
+  const o=order({net_revenue:20}); const led=L.buildLedger({tz:TZ,costTable:{"Pickup Tool":{1:8}},orders:[o],items:[item(o.id,"Pickup Tool",1)]});
+  const t=L.totals(led,led.rows[0].day,led.rows[0].day); assert.equal(t.costGuess,0); near(t.profitEstimate,t.profit);
 });

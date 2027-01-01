@@ -14,7 +14,7 @@ All money math is in `ledger.js`. Every rule below has a test in `tests/ledger.t
 | Expected VIP | Trials still running x the share of finished trials that paid x $39.99, after fees. Always shown apart and marked a guess. |
 | Fees | The real fee when the app has one. If not: a guess of 8.7% + $0.30 per charge, marked "guess". A refunded sale still paid its fee. A voided one did not. |
 | Product cost | The supplier cost on the order when there is one. If not, your saved cost for that many units of that product in the order. Never filled in from another quantity. |
-| Cost missing | If any order in the dates has no cost, Profit shows "Cost missing" and the most it could be. No made-up profit. |
+| Cost missing | Profit still shows, marked "estimated". The guess uses that product's cost for another number of units, or your usual cost share if it has none. Guesses are never saved and never counted as real cost. |
 | Bills | Other dated costs (software, processor monthly fees, chargeback alert fees). |
 | Profit | Sales - refunds - product cost - fees - ad spend - bills. |
 | ROAS | Product sales after refunds / ad spend. |
