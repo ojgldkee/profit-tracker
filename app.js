@@ -293,6 +293,8 @@ async function loadData(){
   } finally { setBusy(false); }
 }
 function setBusy(on){
+  /* The once-a-minute refresh is quiet: it must not grey out the page or block taps. */
+  if(on&&state.quiet)return;
   state.busy=on?1:0;
   if(on)state.busySince=Date.now();
   const apply=show=>{
@@ -1880,9 +1882,10 @@ async function silentLiveRefresh(){
     if(nativeMeta&&Date.now()-lastNativeAdsSync>15*60*1000){
       try{await invokeMeta("syncMeta");lastNativeAdsSync=Date.now()}catch(e){console.warn("Background Meta sync failed",e)}
     }
+    state.quiet=true;
     await loadData();render();
   }catch(e){console.warn("Live refresh failed",e)}
-  finally{silentRefreshBusy=false}
+  finally{silentRefreshBusy=false;state.quiet=false}
 }
 setInterval(silentLiveRefresh,60*1000);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")silentLiveRefresh()});

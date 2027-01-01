@@ -487,37 +487,37 @@ Deno.serve(async (req) => {
   }
 
   if (action === "updateExpense") {
-    const label = String(body.label||"").trim();
-    const amount = num(body.amount);
-    const category = String(body.category||"other");
-    if (!label || amount < 0) return json({error:"Name and amount are required"},400);
-    const patch:any = {label, amount, category};
-    if (body.day) patch.day = String(body.day).slice(0,10);
-    const series = String(body.series_id||"");
-    const id = String(body.id||"");
-    if (series) {
-      const upd = await admin.from("expenses").update({label, amount, category}).eq("store_id", store.id).like("notes", "series:"+series+"|%");
-      if (upd.error) return json({error:upd.error.message},500);
-      return json({ok:true});
-    }
-    if (!id) return json({error:"Missing bill"},400);
-    const upd = await admin.from("expenses").update(patch).eq("store_id", store.id).eq("id", id);
+    const label = String(body.label||"").trim(), amount = Number(body.amount), category = String(body.category||"other");
+    if (!label || !Number.isFinite(amount) || amount < 0) return json({error:"Name and amount are required"},400);
+    const series = String(body.series_id||""), id = String(body.id||""), from = String(body.from||"").slice(0,10);
+    if (!series && !id) return json({error:"Missing bill"},400);
+    if (series && (!/^[\w-]+$/.test(series) || !/^\d{4}-\d{2}-\d{2}$/.test(from))) return json({error:"Missing bill"},400);
+    const mine = () => admin.from("expenses");
+    // A new price only changes bills from that day on. Bills already paid keep what was paid.
+    const upd = series
+      ? await mine().update({label,category}).eq("store_id",store.id).like("notes","series:"+series+"|%").select("id")
+      : await mine().update({label,category,amount,...(body.day?{day:String(body.day).slice(0,10)}:{})}).eq("store_id",store.id).eq("id",id).select("id");
     if (upd.error) return json({error:upd.error.message},500);
-    return json({ok:true});
+    if (!upd.data?.length) return json({error:"That bill was not found, so nothing changed."},404);
+    if (series) {
+      const price = await mine().update({amount}).eq("store_id",store.id).like("notes","series:"+series+"|%").gte("day",from).select("id");
+      if (price.error) return json({error:price.error.message},500);
+    }
+    return json({ok:true,changed:upd.data.length});
   }
 
   if (action === "deleteExpense") {
-    const series = String(body.series_id||"");
-    const id = String(body.id||"");
-    if (series) {
-      const del = await admin.from("expenses").delete().eq("store_id", store.id).like("notes", "series:"+series+"|%");
-      if (del.error) return json({error:del.error.message},500);
-      return json({ok:true});
-    }
-    if (!id) return json({error:"Missing bill"},400);
-    const del = await admin.from("expenses").delete().eq("store_id", store.id).eq("id", id);
-    if (del.error) return json({error:del.error.message},500);
-    return json({ok:true});
+    const series = String(body.series_id||""), id = String(body.id||""), after = String(body.after||"").slice(0,10);
+    if (!series && !id) return json({error:"Missing bill"},400);
+    if (series && !/^[\w-]+$/.test(series)) return json({error:"Missing bill"},400);
+    if (after && !/^\d{4}-\d{2}-\d{2}$/.test(after)) return json({error:"Bad date"},400);
+    let del:any = admin.from("expenses").delete().eq("store_id",store.id);
+    del = series ? del.like("notes","series:"+series+"|%") : del.eq("id",id);
+    if (series && after) del = del.gt("day",after);
+    const gone = await del.select("id");
+    if (gone.error) return json({error:gone.error.message},500);
+    if (!gone.data?.length) return json({error:"That bill was not found, so nothing was removed."},404);
+    return json({ok:true,removed:gone.data.length});
   }
 
   if (action === "importAds") {

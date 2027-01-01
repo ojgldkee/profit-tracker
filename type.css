@@ -396,3 +396,7 @@ body :is(input:not([type="button"]):not([type="submit"]):not([type="checkbox"]):
 #page-planning .plan-panel.active{display:block}
 #page-planning .plan-panel .table-wrap{max-height:min(62vh,760px);overflow:auto}
 #page-planning .plan-panel .table-wrap thead th{position:sticky;top:0;background:#141c28;z-index:1}
+
+/* Bills stay tappable while numbers refresh */
+body.is-loading #page-expenses.active{pointer-events:auto;opacity:1}
+.fee-remove.sure{background:#b3262e!important;color:#fff!important;border-color:#e0565e!important}
